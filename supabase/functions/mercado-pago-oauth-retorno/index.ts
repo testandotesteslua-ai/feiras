@@ -74,12 +74,6 @@ async function encryptToken(token: string, org: string) {
   return b64(iv) + "." + b64(new Uint8Array(ciphertext));
 }
 
-async function decryptToken(value: string, org: string) {
-  const [iv, cipher] = value.split(".").map((part) => Uint8Array.from(atob(part), (char) => char.charCodeAt(0)));
-  const plaintext = await crypto.subtle.decrypt({ name: "AES-GCM", iv, additionalData: encoder.encode(org) }, await tokenKey(), cipher);
-  return new TextDecoder().decode(plaintext);
-}
-
 async function receive(url: URL) {
   const code = url.searchParams.get("code");
   const state = url.searchParams.get("state");
@@ -116,7 +110,7 @@ async function receive(url: URL) {
     return back("ambiente");
   }
   if (!/^[0-9]+$/.test(seller) || !Number.isFinite(token?.expires_in) || token.expires_in <= 0 ||
-      !await isOrdersTestSeller(token?.access_token, seller)) return back("ambiente");
+      !await isTestSeller(token?.access_token, seller)) return back("ambiente");
 
   const credentials = {
     token_cifrado: "orders:" + await encryptToken(token.access_token, attempt.organizacao_id),
@@ -151,7 +145,7 @@ function checkoutUrl(value: string) {
   return url.href;
 }
 
-async function isOrdersTestSeller(token: unknown, seller: string) {
+async function isTestSeller(token: unknown, seller: string) {
   if (typeof token !== "string" || !(token.startsWith("APP_USR-") || token.startsWith("TEST-"))) return false;
   const account = await requestJson(mercadoPago + "/users/me", {
     headers: { Authorization: "Bearer " + token },
@@ -172,6 +166,8 @@ const checkoutWebhookSecret = readWebhookSecret("MERCADO_PAGO_CHECKOUT_WEBHOOK_S
 const webhookSecret = checkoutWebhookSecret || readWebhookSecret("MERCADO_PAGO_WEBHOOK_TEST_SECRET");
 // The existing Feira A is the pilot organization. Sandbox payments never update other events.
 const pilotOrganization = "efbef4e2-687c-4d21-9dd6-502fc377bd71";
+const pilotSellerId = "3870233502";
+const pilotTestToken = Deno.env.get("MERCADO_PAGO_TEST_ACCESS_TOKEN")?.trim();
 const preferenceId = /^[0-9]+-[a-z0-9-]+$/i;
 const numericId = /^[0-9]{1,30}$/;
 
@@ -179,12 +175,14 @@ function activeConnection(row: any) {
   return !!row?.token_cifrado?.startsWith("orders:") && Date.parse(row.expira_em) > Date.now();
 }
 
-async function sellerToken(row: any, org: string) {
-  return decryptToken(row.token_cifrado.slice("orders:".length), org);
+function pilotPaymentHeaders() {
+  return { Authorization: "Bearer " + pilotTestToken };
 }
 
 function paymentMatches(payment: any, charge: any) {
-  return payment?.live_mode === false && payment.currency_id === "BRL" &&
+  // Checkout Pro can report live_mode=true for a verified test seller's payment.
+  return charge.organizacao_id === pilotOrganization && charge.vendedor_id === pilotSellerId &&
+    typeof payment?.live_mode === "boolean" && payment.currency_id === "BRL" &&
     payment.external_reference === charge.referencia && String(payment.collector_id) === charge.vendedor_id &&
     typeof payment.transaction_amount === "number" &&
     Math.round(payment.transaction_amount * 100) === charge.total_centavos &&
@@ -209,7 +207,7 @@ async function applyPayment(payment: any, charge: any, headers: Record<string, s
     method: "POST",
     body: JSON.stringify({
       p_referencia: charge.referencia, p_pagamento: String(payment.id), p_vendedor: charge.vendedor_id,
-      p_centavos: charge.total_centavos, p_moeda: payment.currency_id, p_teste: payment.live_mode === false,
+      p_centavos: charge.total_centavos, p_moeda: payment.currency_id, p_teste: true,
       p_status: payment.status,
     }),
   });
@@ -299,18 +297,19 @@ async function paymentWebhook(req: Request, url: URL) {
   // The URL reference and webhook body only route the lookup. The seller's API verifies all payment data.
   const seller = charge?.vendedor_id ?? String(body.user_id ?? "");
   if (!numericId.test(seller)) return new Response(null, { status: 200 });
-  const filters = "vendedor_id=eq." + seller + (charge ? "&organizacao_id=eq." + charge.organizacao_id : "");
-  const rows = await database(connections + "?" + filters);
-  if (!rows.length) return new Response(null, { status: 200 });
-  const connection = rows.find(activeConnection);
-  if (!connection) return new Response(null, { status: 503 });
-  const headers = { Authorization: "Bearer " + await sellerToken(connection, connection.organizacao_id) };
+  if (seller !== pilotSellerId || (charge && charge.organizacao_id !== pilotOrganization)) {
+    return new Response(null, { status: 200 });
+  }
+  if (!await isTestSeller(pilotTestToken, pilotSellerId)) return new Response(null, { status: 503 });
+  const headers = pilotPaymentHeaders();
   const payment = await paymentById(id, headers);
   if (String(payment?.id) !== id || !uuid.test(payment?.external_reference ?? "")) {
     return new Response(null, { status: payment || !charge ? 200 : 503 });
   }
   if (!charge) [charge] = await database(chargeTable + "?referencia=eq." + payment.external_reference);
-  if (charge?.preferencia_id) await applyPayment(payment, charge, headers);
+  if (charge?.preferencia_id && charge.organizacao_id === pilotOrganization) {
+    await applyPayment(payment, charge, headers);
+  }
   return new Response(null, { status: 200 });
 }
 
@@ -333,8 +332,7 @@ async function inscriptionCheckout(user: string, body: any) {
   const org = edition.organizacao_id;
   if (org !== pilotOrganization) return json({ disponivel: false });
   const filter = "?inscricao_id=eq." + id;
-  const [[connection], [saved], [organization], [legacy]] = await Promise.all([
-    database(connections + "?organizacao_id=eq." + org),
+  const [[saved], [organization], [legacy]] = await Promise.all([
     database(chargeTable + filter),
     database("/rest/v1/organizacoes?select=id&id=eq." + org + "&status=eq.ativa"),
     database(legacyChargeTable + filter + "&select=preferencia_id,referencia,vendedor_id"),
@@ -346,7 +344,7 @@ async function inscriptionCheckout(user: string, body: any) {
   const eligible = !!organization && ins.status === "confirmada" && !ins.isento && !ins.pago && !ins.pago_sinal &&
     !(Number(ins.valor_pago) > 0) && !(Number(ins.credito_usado) > 0) && !ins.tem_comprovante &&
     !edition.gratuita && !edition.cancelada_em && Number.isSafeInteger(total) && total > 0 && total <= 2147483647;
-  const active = !!webhookSecret && activeConnection(connection) && (!charge || charge.vendedor_id === connection.vendedor_id);
+  const active = !!webhookSecret && !!pilotTestToken && (!charge || charge.vendedor_id === pilotSellerId);
   const response = (checkout?: string) => json({
     disponivel: eligible && active,
     aprovado: charge?.situacao === "confirmado",
@@ -355,8 +353,11 @@ async function inscriptionCheckout(user: string, body: any) {
     ...(checkout && { checkout }),
   });
   if (body.acao === "inscricao-status" || !active || !eligible || charge?.aprovado_em) return response();
-  const token = await sellerToken(connection, org);
-  const headers = { Authorization: "Bearer " + token };
+  if (!await isTestSeller(pilotTestToken, pilotSellerId)) {
+    return json({ erro: "A conta de vendedor de teste não pôde ser confirmada." }, 503);
+  }
+  const headers = pilotPaymentHeaders();
+  let created = false;
   if (charge?.preferencia_id) {
     await reconcile(charge, headers, body.pagamento);
     [charge] = await database(chargeTable + filter);
@@ -364,15 +365,36 @@ async function inscriptionCheckout(user: string, body: any) {
       await closePreference(charge.preferencia_id, headers);
       return json({ erro: "O valor da edição mudou. Peça à organização para conferir a cobrança antes de pagar." }, 409);
     }
-    return response(body.acao === "inscricao-checkout" && ["novo", "recusado", "cancelado"].includes(charge?.situacao)
-      ? checkoutUrl(charge.checkout_url) : undefined);
+    if (body.acao !== "inscricao-checkout" || !["novo", "recusado", "cancelado"].includes(charge?.situacao)) {
+      return response();
+    }
+    const preference = await requestJson(mercadoPago + "/checkout/preferences/" + charge.preferencia_id, { headers });
+    if (String(preference?.collector_id) !== pilotSellerId || preference?.external_reference !== charge.referencia) {
+      return json({ erro: "O Mercado Pago não confirmou a cobrança anterior." }, 502);
+    }
+    if (String(preference.metadata?.colanessa_teste_direto) === "true" || charge.situacao !== "novo" || charge.pagamento_id) {
+      return response(checkoutUrl(charge.checkout_url));
+    }
+
+    await closePreference(charge.preferencia_id, headers);
+    const lookup = new URLSearchParams({ external_reference: charge.referencia, limit: "50" });
+    const payments = await requestJson(mercadoPago + "/v1/payments/search?" + lookup, { headers });
+    if (!Array.isArray(payments?.results) || payments.results.length) {
+      return json({ erro: "A cobrança anterior precisa ser revisada antes de abrir outro checkout." }, 409);
+    }
+
+    const previous = charge;
+    [charge] = await database(chargeTable + filter + "&referencia=eq." + previous.referencia +
+      "&preferencia_id=eq." + previous.preferencia_id + "&situacao=eq.novo&pagamento_id=is.null&aprovado_em=is.null", {
+      method: "PATCH", headers: { Prefer: "return=representation" },
+      body: JSON.stringify({ referencia: crypto.randomUUID(), preferencia_id: null, checkout_url: null }),
+    });
+    if (!charge) return json({ erro: "A cobrança mudou. Consulte o estado da inscrição antes de pagar." }, 409);
+    created = true;
   }
   if (body.acao !== "inscricao-checkout") return response();
-  if (!await isOrdersTestSeller(token, connection.vendedor_id)) {
-    return json({ erro: "Reconecte uma conta de vendedor de teste para emitir o checkout." }, 409);
-  }
   if (!charge && legacy?.preferencia_id) {
-    if (legacy.vendedor_id !== connection.vendedor_id || !preferenceId.test(legacy.preferencia_id)) {
+    if (legacy.vendedor_id !== pilotSellerId || !preferenceId.test(legacy.preferencia_id)) {
       return json({ erro: "A cobrança anterior precisa ser revisada antes de abrir outro checkout." }, 409);
     }
     const query = new URLSearchParams({ external_reference: legacy.referencia, limit: "50" });
@@ -383,11 +405,10 @@ async function inscriptionCheckout(user: string, body: any) {
       return json({ erro: "A cobrança anterior precisa ser revisada antes de abrir outro checkout." }, 409);
     }
   }
-  let created = false;
   if (!charge) {
     [charge] = await database(chargeTable + "?on_conflict=inscricao_id", {
       method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=representation" },
-      body: JSON.stringify({ inscricao_id: id, organizacao_id: org, vendedor_id: connection.vendedor_id, total_centavos: total }),
+      body: JSON.stringify({ inscricao_id: id, organizacao_id: org, vendedor_id: pilotSellerId, total_centavos: total }),
     });
     if (!charge) return json({ erro: "O checkout está sendo preparado. Consulte novamente em instantes." }, 409);
     created = true;
@@ -403,6 +424,7 @@ async function inscriptionCheckout(user: string, body: any) {
         method: "POST", headers: { ...headers, "Content-Type": "application/json", "X-Idempotency-Key": charge.referencia },
         body: JSON.stringify({
           external_reference: charge.referencia, notification_url: notificationUrl,
+          metadata: { colanessa_teste_direto: true },
           items: [{ id, title: "Inscrição de teste no Cola Nessa", quantity: 1, currency_id: "BRL", unit_price: total / 100 }],
           back_urls: { success: returnUrl, pending: returnUrl, failure: returnUrl }, auto_return: "approved",
         }),
