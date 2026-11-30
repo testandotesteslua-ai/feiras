@@ -1,2 +1,5 @@
 [functions.mercado-pago-oauth-retorno]
 verify_jwt = false
+
+[functions.comercial-mercado-pago-teste]
+verify_jwt = false
