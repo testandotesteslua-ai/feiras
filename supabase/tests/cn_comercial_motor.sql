@@ -10,6 +10,7 @@ declare
   lote_expiravel uuid;
   lote uuid;
   marca public.marcas%rowtype;
+  chave_reserva uuid := gen_random_uuid();
   inscricao uuid := gen_random_uuid();
   inscricao_passada uuid := gen_random_uuid();
   atraso date := (now() at time zone 'America/Sao_Paulo')::date + 30;
@@ -98,6 +99,18 @@ begin
     raise exception 'Devolução após realização';
   exception when invalid_parameter_value then null;
   end;
+  if cn_comercial.encerrar_edicao(org_a,evento_c) <> 1 then raise exception 'Encerramento não liberou sobra'; end if;
+  if cn_comercial.encerrar_edicao(org_a,evento_c) <> 0 then raise exception 'Encerramento duplicado'; end if;
+  perform cn_comercial.publicar(org_a,evento_d);
+  if not cn_comercial.reservar_capacidade(org_a,evento_d,30,chave_reserva) then
+    raise exception 'Reserva incremental não aplicada';
+  end if;
+  if cn_comercial.reservar_capacidade(org_a,evento_d,30,chave_reserva) then
+    raise exception 'Reserva incremental duplicada';
+  end if;
+  if (select livre from cn_comercial.saldos(org_a) where tipo='expositor') <> 29 then
+    raise exception 'Saldo incorreto depois do encerramento e da reserva incremental';
+  end if;
   if (select sum(livre + reservado) from cn_comercial.saldos(org_b)) <> 0 then
     raise exception 'Vazamento entre organizações';
   end if;

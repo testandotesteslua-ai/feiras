@@ -10,6 +10,7 @@ declare
   pedido_outro uuid;
   pessoa uuid;
   requisicao uuid := gen_random_uuid();
+  personalizada uuid := gen_random_uuid();
   instante timestamptz := clock_timestamp();
   mp text := '927260001';
 begin
@@ -42,14 +43,14 @@ begin
   end if;
 
   begin
-    perform public.cn_comercial_novo_pedido(org,'essencial','pix',requisicao);
+    perform public.cn_comercial_novo_pedido(org,'essencial','pix',requisicao,4990);
     raise exception 'Compra fora de homologação';
   exception when insufficient_privilege then null;
   end;
 
   update cn_comercial.homologacao set compras_teste=true where organizacao_id=org;
-  pedido := (public.cn_comercial_novo_pedido(org,'essencial','pix',requisicao)->>'id')::uuid;
-  pedido_outro := (public.cn_comercial_novo_pedido(org,'essencial','pix',requisicao)->>'id')::uuid;
+  pedido := (public.cn_comercial_novo_pedido(org,'essencial','pix',requisicao,4990)->>'id')::uuid;
+  pedido_outro := (public.cn_comercial_novo_pedido(org,'essencial','pix',requisicao,4990)->>'id')::uuid;
   if pedido is distinct from pedido_outro then raise exception 'Pedido duplicado'; end if;
   perform public.cn_comercial_checkout_teste(pedido);
   if public.cn_comercial_liquidar_teste(pedido,mp,'approved',4989,instante,'pix') <> 'divergente'
@@ -73,6 +74,21 @@ begin
   if (select sum(quantidade) from cn_comercial.lotes_creditos
       where organizacao_id=org and tipo='expositor' and expira_em>clock_timestamp()) is distinct from 100::bigint then
     raise exception 'Cancelamento removeu créditos do ciclo pago';
+  end if;
+  begin
+    perform public.cn_comercial_novo_pedido(org,'personalizado','pix',personalizada,6996,3,150);
+    raise exception 'Preço diferente da cotação foi aceito';
+  exception when invalid_parameter_value then null;
+  end;
+  pedido_outro := (public.cn_comercial_novo_pedido(org,'personalizado','pix',personalizada,6997,3,150)->>'id')::uuid;
+  perform public.cn_comercial_checkout_teste(pedido_outro);
+  if public.cn_comercial_liquidar_teste(pedido_outro,'927260002','approved',6997,instante,'pix') <> 'pago' then
+    raise exception 'Renovação personalizada não liquidada';
+  end if;
+  if not exists (select 1 from cn_comercial.ciclos c
+    where c.organizacao_id=org and c.plano_codigo is null and c.edicoes=3
+      and c.capacidade=150 and c.preco_centavos=6997 and c.inicio>clock_timestamp()) then
+    raise exception 'Novo plano não aplicado ao próximo ciclo';
   end if;
   for i in 1..15 loop
     org_teste := gen_random_uuid();

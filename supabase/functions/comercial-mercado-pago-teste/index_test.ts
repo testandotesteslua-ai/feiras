@@ -1,4 +1,4 @@
-import { assinaturaValida, atender } from "./index.ts";
+import { assinaturaValida, atender } from "./handler.ts";
 
 function assert(ok: unknown, message: string) {
   if (!ok) throw new Error(message);

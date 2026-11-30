@@ -24,7 +24,7 @@ const storage = {
 const sb = globalThis.supabase?.createClient(SUPABASE_URL,SUPABASE_KEY,{
   auth:{storage,persistSession:true,detectSessionInUrl:false}
 });
-const estado = { acesso:null, org:null, modo:"org", gestao:null, catalogo:[], versao:0 };
+const estado = { acesso:null, org:null, modo:"org", gestao:null, cotacao:null, catalogo:[], versao:0 };
 const pedidosEmAndamento = new Map();
 let versaoTela = 0;
 
@@ -73,6 +73,11 @@ function cardOferta(o,g) {
 function resumo(g) {
   const a = g.assinatura;
   const ciclo = a?.fim ? dataLocal(a.fim) : null;
+  const fim = Date.parse(a?.fim);
+  const dias = Math.ceil((fim - Date.now()) / 86400000);
+  const recado = a?.fim && !a.cancelamento_solicitado_em && dias >= -7 && dias <= 7
+    ? alerta(dias > 0 ? `Seu ciclo termina em ${dias} ${dias === 1 ? "dia" : "dias"}.`
+      : "O ciclo terminou. A renovação depende de um novo pagamento confirmado.") : "";
   const plano = estado.catalogo.find((o)=>o.codigo===a?.plano)?.nome;
   return `<section aria-labelledby="cn-saldo"><h2 id="cn-saldo">Saldo e assinatura</h2>
   <div class="cn-comercial-grade">
@@ -86,6 +91,7 @@ function resumo(g) {
     ${g.fundador ? `<p>Cliente Fundador · vaga ${g.fundador.vaga}/15</p>` : ""}
     ${g.compras_teste && a && ["ativa","inadimplente"].includes(a.estado) && !a.cancelamento_solicitado_em
       ? '<button id="cn-cancelar" type="button">Cancelar renovação</button>' : ""}</article></div>
+  ${recado}
   ${g.avisos_capacidade.map((a)=>{
     const percent = Math.floor(100 * a.utilizado / a.reservado);
     const limiar = percent >= 100 ? 100 : percent >= 90 ? 90 : 80;
@@ -93,13 +99,23 @@ function resumo(g) {
   }).join("")}</section>`;
 }
 
-function telaOrganizadora(g) {
+function distribuicao(dados) {
+  if (!dados.length) return "<p>Nenhuma edição com capacidade reservada.</p>";
+  return `<div class="cn-comercial-grade">${dados.map((e)=>`<article class="cn-comercial-card">
+    <h3>${escapar(e.titulo || "Edição")}</h3>
+    <dl><dt>Capacidade reservada</dt><dd>${e.reservado}</dd>
+    <dt>Disponível para confirmações</dt><dd>${e.disponivel}</dd></dl>
+    </article>`).join("")}</div>`;
+}
+
+function telaOrganizadora(g, edicoes) {
   const ofertas = estado.catalogo;
   const pacotes = ofertas.filter((o)=>o.modalidade === "pacote");
   const planos = ofertas.filter((o)=>o.modalidade !== "pacote");
   return `<div class="cn-comercial-cabecalho"><h1>Planos e créditos</h1>${organizacoes()}</div>
     ${alerta(g.compras_teste ? "Compras em ambiente de teste. Use somente contas de teste do Mercado Pago." : "Prévia de homologação. As compras estão desativadas.")}
     ${resumo(g)}
+    <section aria-labelledby="cn-distribuicao"><h2 id="cn-distribuicao">Capacidade por edição</h2>${distribuicao(edicoes)}</section>
     <section aria-labelledby="cn-planos"><h2 id="cn-planos">Planos</h2>
       <p class="cn-comercial-sub">Valores de lançamento em validação. A capacidade pode ser distribuída entre as edições.</p>
       <div class="cn-comercial-grade">${planos.map((o)=>cardOferta(o,g)).join("")}</div>
@@ -143,14 +159,16 @@ async function desenhar() {
       if (desenho !== versaoTela) return;
       app.innerHTML = navegacao + telaAdmin(dados);
     } else if (org) {
-      const [catalogo,gestao] = await Promise.all([
+      const [catalogo,gestao,edicoes] = await Promise.all([
         rpc("cn_comercial_catalogo"),rpc("cn_comercial_gestao",{p_org:org}),
+        rpc("cn_comercial_distribuicao",{p_org:org}),
       ]);
       if (desenho !== versaoTela) return;
+      estado.cotacao = null;
       estado.catalogo = catalogo.ofertas;
       estado.versao = catalogo.versao_precificacao;
       estado.gestao = gestao;
-      app.innerHTML = navegacao + telaOrganizadora(gestao);
+      app.innerHTML = navegacao + telaOrganizadora(gestao,edicoes);
     } else {
       app.innerHTML = "<h1>Planos e créditos</h1><p>Sua conta ainda não está incluída na homologação comercial.</p>";
     }
@@ -186,12 +204,13 @@ app.addEventListener("click",async (ev)=>{
     estado.modo = botao.dataset.modo;
     try { await desenhar(); } catch { mostrarErro("Não foi possível carregar o painel."); }
   } else if (botao.dataset.oferta) {
-    const o = estado.catalogo.find((item)=>item.codigo===botao.dataset.oferta);
+    const o = botao.dataset.oferta === "personalizado" ? estado.cotacao
+      : estado.catalogo.find((item)=>item.codigo===botao.dataset.oferta);
     if (!o) return;
     const destino = document.querySelector("#cn-pedido");
     destino.hidden = false;
     destino.innerHTML = `<h2 id="cn-pedido-titulo" tabindex="-1">Pedido de teste · ${escapar(o.nome)}</h2>
-    <p>Total ${valor(o.lancamento_centavos)}. ${o.modalidade === "mensal"
+    <p>Total ${valor(o.lancamento_centavos)}. ${o.codigo === "personalizado" ? `${o.edicoes} edições e ${o.capacidade} confirmações. ` : ""}${o.modalidade === "mensal"
       ? "Pagamento manual de um ciclo mensal. Quando há ciclo vigente, o plano selecionado se aplica ao próximo ciclo."
       : `Compra única com validade de ${o.validade_meses} meses.`}</p>
     <form id="cn-comprar" class="cn-comercial-campos" data-codigo="${escapar(o.codigo)}">
@@ -221,21 +240,36 @@ app.addEventListener("submit",async (ev)=>{
   botao.disabled = true;
   try {
     if (form.id === "cn-simular") {
-      const r = await rpc("cn_comercial_simular",{
-        p_edicoes:Number(dados.get("edicoes")),p_capacidade:Number(dados.get("capacidade")),
-      });
+      const edicoes = Number(dados.get("edicoes"));
+      const capacidade = Number(dados.get("capacidade"));
+      const r = await rpc("cn_comercial_simular",{p_edicoes:edicoes,p_capacidade:capacidade});
+      if (!form.isConnected) return;
+      estado.cotacao = { codigo:"personalizado", nome:"Personalizável", modalidade:"mensal",
+        edicoes, capacidade, lancamento_centavos:r.preco_centavos };
       const alternativa = r.alternativa ? ` · plano equivalente ou mais amplo: ${r.alternativa.nome}, ${valor(r.alternativa.lancamento_centavos)}` : "";
       const saida = form.nextElementSibling;
       saida.textContent = `${valor(r.preco_centavos)} por ciclo${alternativa}. Simulação v${estado.versao}.`;
+      const anterior = document.querySelector("#cn-selecionar-cotacao");
+      anterior?.remove();
+      if (estado.gestao.compras_teste) saida.insertAdjacentHTML("afterend",
+        '<button id="cn-selecionar-cotacao" type="button" data-oferta="personalizado">Selecionar plano simulado</button>');
+      const revisao = document.querySelector("#cn-comprar");
+      if (revisao?.dataset.codigo === "personalizado") {
+        revisao.closest("section").hidden = true;
+        revisao.closest("section").replaceChildren();
+      }
     } else {
       const meio = dados.get("meio");
       const codigo = form.dataset.codigo;
-      const oferta = estado.catalogo.find((o)=>o.codigo===codigo);
-      const chave = estado.org + "/" + codigo + "/" + meio;
+      const personalizado = codigo === "personalizado";
+      const oferta = personalizado ? estado.cotacao : estado.catalogo.find((o)=>o.codigo===codigo);
+      const chave = [estado.org,codigo,meio,oferta.lancamento_centavos,
+        personalizado ? oferta.edicoes : "",personalizado ? oferta.capacidade : ""].join("/");
       if (!pedidosEmAndamento.has(chave)) pedidosEmAndamento.set(chave,crypto.randomUUID());
       const {data,error} = await sb.functions.invoke("comercial-mercado-pago-teste",{
         body:{organizacao:estado.org,codigo,meio,requisicao:pedidosEmAndamento.get(chave),
-          valorEsperado:oferta.lancamento_centavos},
+          valorEsperado:oferta.lancamento_centavos,
+          edicoes:personalizado ? oferta.edicoes : null,capacidade:personalizado ? oferta.capacidade : null},
       });
       if (error) throw error;
       const url = new URL(data.url);
