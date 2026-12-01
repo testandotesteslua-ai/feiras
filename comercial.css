@@ -1,0 +1,34 @@
+.cn-comercial {margin:0;min-height:100vh}
+.cn-comercial * {box-sizing:border-box}
+.cn-comercial-topo {display:flex;align-items:center;justify-content:space-between;gap:1rem;background:var(--cn-ink);padding:1rem max(1rem,calc((100vw - 1060px)/2))}
+.cn-comercial-topo a {color:white;font-weight:600;text-underline-offset:4px}
+.cn-comercial-topo img {display:block;width:130px;max-height:48px;object-fit:contain}
+.cn-comercial main {width:min(1060px,100%);padding:clamp(1rem,4vw,2.5rem) 1rem 3rem;margin:auto}
+.cn-comercial h1,.cn-comercial h2,.cn-comercial h3 {margin:0 0 .65rem}
+.cn-comercial h2 {font-size:clamp(1.25rem,3vw,1.6rem)}
+.cn-comercial p {margin:.4rem 0 .8rem}
+.cn-comercial .cn-comercial-sub {color:var(--cn-muted)}
+.cn-comercial section {margin-top:1.5rem}
+.cn-comercial-card {padding:1rem;border:1px solid var(--cn-border);border-radius:16px;background:white;box-shadow:var(--cn-shadow);min-width:0;overflow-wrap:anywhere}
+.cn-comercial-grade {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr));gap:.85rem}
+.cn-comercial-cabecalho,.cn-comercial-campos {display:flex;align-items:end;flex-wrap:wrap;gap:.75rem}
+.cn-comercial-cabecalho {justify-content:space-between}
+.cn-comercial-campos > * {min-width:0}
+.cn-comercial label {display:grid;gap:.3rem;font-weight:600}
+.cn-comercial :is(select,input,button) {font:inherit;min-height:44px;border-radius:10px;padding:.45rem .75rem;max-width:100%;border:1px solid var(--cn-border);color:var(--cn-ink);background:white}
+.cn-comercial button {font-weight:650;cursor:pointer}
+.cn-comercial button:disabled {opacity:.65;cursor:default}
+.cn-comercial .cn-comercial-acao {background:var(--cn-purple);border-color:var(--cn-purple);color:white}
+.cn-comercial :focus-visible {outline:3px solid var(--cn-blue);outline-offset:3px}
+.cn-comercial .cn-comercial-preco {color:#174B8F;font-size:1.35rem;font-weight:800}
+.cn-comercial .cn-comercial-alerta {border-inline-start:4px solid var(--cn-coral);background:#FFF0E7;padding:.65rem .9rem;border-radius:8px}
+.cn-comercial .cn-comercial-erro {color:#9D2042;min-height:1.5em}
+.cn-comercial dl {display:grid;grid-template-columns:1fr auto;gap:.4rem .8rem;margin:0}
+.cn-comercial dd {margin:0;text-align:right}
+.cn-comercial .cn-comercial-tabela {overflow:auto}
+.cn-comercial table {border-collapse:collapse;width:100%;text-align:left}
+.cn-comercial :is(th,td) {border-bottom:1px solid var(--cn-border);padding:.65rem;min-width:6rem}
+@media(max-width:520px) {
+  .cn-comercial .cn-comercial-campos > * {width:100%}
+  .cn-comercial .cn-comercial-cabecalho > label {width:100%}
+}
