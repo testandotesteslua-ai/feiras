@@ -24,6 +24,8 @@ let handle;
 globalThis.Deno = {
   env: { get: (name) => ({
     SUPABASE_URL: "https://supabase.invalid",
+    MERCADO_PAGO_CLIENT_ID: "fixture-client",
+    MERCADO_PAGO_CLIENT_SECRET: "fixture-secret",
     MERCADO_PAGO_TEST_ACCESS_TOKEN: "TEST-fixture",
     MERCADO_PAGO_CHECKOUT_WEBHOOK_SECRET: signatureKey,
   })[name] },
@@ -33,6 +35,41 @@ await import("../supabase/functions/mercado-pago-oauth-retorno/index.ts");
 const handlePayment = handle;
 await import("../supabase/functions/asaas-sandbox/index.ts");
 const handleAsaas = handle;
+
+test("OAuth da Feira A solicita credencial de teste no formato documentado", async (t) => {
+  for (const liveMode of [true, false]) {
+    let saved = false;
+    t.mock.method(globalThis, "fetch", async (input, init) => {
+      const url = new URL(input);
+      if (url.pathname === "/rest/v1/mp_oauth_tentativas_teste") {
+        return Response.json([{ organizacao_id: organization, user_id: inscription }]);
+      }
+      if (url.pathname === "/rest/v1/organizacoes") return Response.json([{ id: organization }]);
+      if (url.pathname === "/rest/v1/mp_conexoes_teste") {
+        if (init.method === "PATCH") {
+          saved = true;
+          assert.match(JSON.parse(init.body).token_cifrado, /^orders:/);
+          return new Response(null, { status: 204 });
+        }
+        return Response.json([{ vendedor_id: seller }]);
+      }
+      if (url.pathname === "/oauth/token") {
+        assert.equal(JSON.parse(init.body).test_token, "true");
+        return Response.json({
+          user_id: seller, live_mode: liveMode, access_token: "TEST-fixture", expires_in: 3600,
+        });
+      }
+      if (url.pathname === "/users/me") return Response.json({ id: seller, tags: ["test_user"] });
+      throw new Error("Chamada inesperada: " + url.pathname);
+    });
+    const response = await handlePayment(new Request(edge + "?code=fixture&state=" + reference + inscription));
+    assert.equal(response.status, 303);
+    assert.equal(new URL(response.headers.get("location")).searchParams.get("mp-conexao"),
+      liveMode ? "ambiente" : "conectada");
+    assert.equal(saved, !liveMode);
+    t.mock.restoreAll();
+  }
+});
 
 function webhook({ ref = reference, status = "approved", valid = true, localCharge = charge, amount = 10 } = {}) {
   const actions = [];

@@ -8,7 +8,7 @@ Revisão de 1º de dezembro de 2026
 
 - Commit funcional `62558546af4ceea85aed7b641c17589a4c3f112b` na `main`. [GitHub](https://github.com/testandotesteslua-ai/feiras/commit/62558546af4ceea85aed7b641c17589a4c3f112b)
 - Cloudflare Pages confirmou o deploy de produção `9c0f6573-867b-4eb5-ab4b-72db73bab9aa` para o commit funcional. O HTML público respondeu 200 e informa a versão `202611281039`. [Ambiente oficial](https://colanessa.pages.dev/)
-- Supabase com `mercado-pago-oauth-retorno` versão 58 e `asaas-sandbox` versão 11. O código consultado no serviço corresponde aos arquivos publicados.
+- Supabase com `mercado-pago-oauth-retorno` versão 59 e `asaas-sandbox` versão 11. O código consultado no serviço corresponde aos arquivos publicados.
 - Migração oficial `20261201220734_proteger_vinculos_e_financas_pre_inscricoes` aplicada e validada no banco.
 
 A pasta inicial estava vazia. A cópia local foi obtida da `main` em `0f76254`. Sessões anteriores continham artefatos locais de QA de pagamentos e uma interface comercial fora do GitHub. O Supabase oficial também contém funções e migrações posteriores à base do repositório. O histórico local de migrações é parcial e precisa ser reconciliado antes de reproduzir o esquema completo.
@@ -24,7 +24,7 @@ A pasta inicial estava vazia. A cópia local foi obtida da `main` em `0f76254`. 
 
 | Verificação | Resultado e alcance |
 | --- | --- |
-| `node --experimental-transform-types --test scripts/check-payment-edges.test.mjs` | Cinco testes passaram com provedor e banco simulados. Cobertura de assinatura, estados aprovado, pendente, recusado e reembolsado encaminhados à conciliação, vendedor e valor divergentes, preferência em gravação, comissão e Asaas. |
+| `node --experimental-transform-types --test scripts/check-payment-edges.test.mjs` | Seis testes passaram com provedor e banco simulados. Cobertura de assinatura, estados aprovado, pendente, recusado e reembolsado encaminhados à conciliação, vendedor e valor divergentes, preferência em gravação, comissão e Asaas. |
 | `node scripts/check-client-security.mjs`, `node --check sw.js` e `git diff --check` | Passaram. Três scripts embutidos no HTML oficial também passaram na validação de sintaxe. |
 | HTTPS oficial | Página e manifesto HTTP 200. Ícone iOS PNG 180×180. Callback OAuth HTTP 200. Operação sem autenticação e webhook sem assinatura HTTP 401. Asaas HTTP 410 e webhook legado HTTP 204. |
 | Conciliação no banco | Teste em transação revertida. Reentrega do mesmo identificador manteve a confirmação. Valor divergente e modo de produção foram ignorados. |
@@ -33,6 +33,10 @@ A pasta inicial estava vazia. A cópia local foi obtida da `main` em `0f76254`. 
 | Feira A histórica | Duas cobranças de teste constam conciliadas com o valor na inscrição. Uma tem vaga registrada. São registros do checkout com credencial direta de vendedor de teste. |
 | Mercado Pago | A aplicação de teste não retornou notificações. O histórico da aplicação principal mostra três eventos legados `order` rejeitados com 401. A avaliação do pagamento recente pelo provedor retornou erro genérico nas duas aplicações. |
 | Desktop, mobile e console | A automação do navegador e a alternativa com Edge em segundo plano ficaram indisponíveis. O teste de instalação no iPhone também segue pendente. |
+
+## Reteste OAuth da Feira A
+
+O retorno de 1º de dezembro às 19h49 de Brasília confirmou a identidade do vendedor esperado. A função bloqueou a troca de credencial porque o campo `live_mode` do Mercado Pago não confirmou modo de teste. O vínculo anterior continuou registrado. A solicitação OAuth agora envia `test_token` como texto, conforme o exemplo oficial, e mantém a validação de modo e identidade antes de gravar. O teste automatizado simula a aceitação em teste e o bloqueio da resposta de produção. A reconexão com o Mercado Pago ainda precisa de uma nova autorização da mesma conta vendedora.
 
 ## Situação funcional e pendências
 

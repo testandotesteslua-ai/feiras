@@ -98,7 +98,7 @@ async function receive(url: URL) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       client_id: clientId, client_secret: clientSecret, grant_type: "authorization_code",
-      code, redirect_uri: callback, test_token: sandbox,
+      code, redirect_uri: callback, test_token: sandbox ? "true" : "false",
     }),
   });
   const seller = String(token?.user_id ?? "");
