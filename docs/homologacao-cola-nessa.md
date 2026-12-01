@@ -46,6 +46,10 @@ Em 1º de dezembro de 2026 às 20h11 de Brasília, o checkout da edição de tes
 
 As duas notificações do Mercado Pago para essa operação receberam HTTP 401 por assinatura divergente. A inscrição foi conciliada após o retorno ao Cola Nessa e a consulta de pagamento ao provedor. O fluxo de compra e conciliação após retorno está verificado com a credencial direta de teste. A confirmação por webhook sem retorno do comprador e a emissão usando a credencial OAuth do vendedor continuam pendentes.
 
+### Simulação do webhook pelo Mercado Pago
+
+Em 1º de dezembro de 2026 às 20h35 de Brasília, a simulação na aplicação Cola Nessa Marketplace Teste referente à mesma operação chegou à rota de pagamentos de inscrições e retornou HTTP 200. A inscrição permaneceu paga em R$ 10,00, com a vaga 7 e sem duplicidade registrada. O resultado valida a aceitação do envio simulado para uma operação já conciliada. As notificações espontâneas da compra original receberam HTTP 401. A confirmação de uma nova inscrição somente pela notificação espontânea continua pendente.
+
 ## Situação funcional e pendências
 
 | Área | Implementado ou observado | Homologação pendente |
