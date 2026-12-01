@@ -141,27 +141,63 @@ async function webhook(req: Request, url: URL) {
   if (String(evento.data?.id) !== id) throw new ErroHttp(400, "Referência divergente");
   const vendedor = await validarVendedor();
   const pagamento = await mp("/v1/payments/" + id);
+  return responder(200, { processado: await liquidarVerificado(id, vendedor, pagamento) });
+}
+
+async function liquidarVerificado(id: string, vendedor: string, pagamento: Record<string, unknown>) {
   const referencia = String(pagamento.external_reference ?? "");
   const pedido = referencia.startsWith(REFERENCE) ? referencia.slice(REFERENCE.length) : "";
   if (String(pagamento.id) !== id || !UUID.test(pedido) || String(pagamento.collector_id) !== vendedor ||
       pagamento.live_mode !== false || pagamento.currency_id !== "BRL") {
-    return responder(200, { processado: false });
+    return false;
   }
   const meio = pagamento.payment_method_id === "pix" ? "pix"
     : pagamento.payment_type_id === "credit_card" ? "cartao" : null;
   const valor = pagamento.transaction_amount;
+  if (typeof valor !== "number" || !Number.isFinite(valor)) return false;
   const centavos = Math.round(valor * 100);
-  const atualizado = Date.parse(pagamento.date_last_updated);
-  if (!meio || typeof valor !== "number" || !Number.isSafeInteger(centavos) ||
+  const atualizado = Date.parse(String(pagamento.date_last_updated));
+  if (!meio || !Number.isSafeInteger(centavos) ||
       centavos <= 0 || Math.abs(centavos / 100 - valor) > 1e-8 || !Number.isFinite(atualizado)
       || typeof pagamento.status !== "string" || !/^[a-z_]{1,30}$/.test(pagamento.status)) {
-    return responder(200, { processado: false });
+    return false;
   }
   const resultado = await rpc("cn_comercial_liquidar_teste", {
     p_pedido: pedido, p_pagamento: id, p_estado: pagamento.status, p_valor: centavos,
     p_atualizado: new Date(atualizado).toISOString(), p_meio: meio,
   });
-  return responder(200, { processado: resultado !== "desconhecido" && resultado !== "divergente" });
+  return resultado !== "desconhecido" && resultado !== "divergente";
+}
+
+async function conciliar(req: Request, origin: string) {
+  const jwt = req.headers.get("authorization");
+  if (!jwt?.startsWith("Bearer ")) throw new ErroHttp(401, "Entre para continuar");
+  const { pedido } = await req.json();
+  if (typeof pedido !== "string" || !UUID.test(pedido)) throw new ErroHttp(400, "Pedido inválido");
+  const interno = await rpc("cn_comercial_pedido_para_conciliar", { p_pedido: pedido }, jwt);
+  if (!interno) throw new ErroHttp(404, "Pedido sem checkout iniciado");
+  const vendedor = await validarVendedor();
+  const referencia = REFERENCE + pedido;
+  const consulta = new URLSearchParams({
+    sort: "date_created", criteria: "desc", range: "date_created", external_reference: referencia,
+    begin_date: new Date(interno.criado_em).toISOString(), end_date: new Date().toISOString(), limit: "10",
+  });
+  const lista = await mp("/v1/payments/search?" + consulta);
+  if (!Array.isArray(lista.results)) throw new ErroHttp(502, "Resposta de conciliação inválida");
+  if (Number(lista.paging?.total ?? lista.results.length) > 10) {
+    throw new ErroHttp(409, "Pedido com múltiplos pagamentos exige revisão no provedor");
+  }
+  const achados = lista.results.filter((item: { id: unknown; external_reference: unknown }) =>
+    MP_ID.test(String(item.id)) && item.external_reference === referencia);
+  const resultados = await Promise.allSettled(achados.map(async (item: { id: unknown }) => {
+    const id = String(item.id);
+    const pagamento = await mp("/v1/payments/" + id);
+    if (pagamento.external_reference !== referencia) return false;
+    return await liquidarVerificado(id, vendedor, pagamento);
+  }));
+  const processados = resultados.filter((r) => r.status === "fulfilled" && r.value).length;
+  const falhas = resultados.filter((r) => r.status === "rejected").length;
+  return responder(200, { encontrados: achados.length, processados, falhas }, origin);
 }
 
 export async function atender(req: Request) {
@@ -177,6 +213,7 @@ export async function atender(req: Request) {
     }
     if (rotaWebhook) return await webhook(req, url);
     if (!cors || !cors.startsWith("https://")) throw new ErroHttp(403, "Origem inválida");
+    if (url.pathname.endsWith("/conciliar")) return await conciliar(req, cors);
     return await checkout(req, cors);
   } catch (erro) {
     if (erro instanceof ErroHttp) return responder(erro.status, { erro: erro.message }, cors);

@@ -10,6 +10,8 @@ declare
   pedido_outro uuid;
   pessoa uuid;
   requisicao uuid := gen_random_uuid();
+  pacote uuid := gen_random_uuid();
+  pedido_pacote uuid;
   personalizada uuid := gen_random_uuid();
   instante timestamptz := clock_timestamp();
   mp text := '927260001';
@@ -75,6 +77,23 @@ begin
       where organizacao_id=org and tipo='expositor' and expira_em>clock_timestamp()) is distinct from 100::bigint then
     raise exception 'Cancelamento removeu créditos do ciclo pago';
   end if;
+  pedido_pacote := (public.cn_comercial_novo_pedido(org,'extra25','cartao',pacote,1290)->>'id')::uuid;
+  perform public.cn_comercial_checkout_teste(pedido_pacote);
+  if public.cn_comercial_liquidar_teste(pedido_pacote,'927260003','rejected',1290,instante,'cartao') <> 'aguardando' then
+    raise exception 'Cartão recusado resultou em benefício';
+  end if;
+  if exists(select 1 from cn_comercial.lotes_creditos where organizacao_id=org and origem='pacote') then
+    raise exception 'Cartão recusado concedeu pacote';
+  end if;
+  if public.cn_comercial_liquidar_teste(pedido_pacote,'927260004','approved',1290,instante,'cartao') <> 'pago' then
+    raise exception 'Compra de pacote não processada';
+  end if;
+  if not exists(select 1 from cn_comercial.lotes_creditos
+    where organizacao_id=org and origem='pacote' and quantidade=25 and ciclo_id is null
+      and expira_em=emitido_em+interval '12 months') then
+    raise exception 'Pacote não preservou 12 meses de validade após cancelamento';
+  end if;
+
   begin
     perform public.cn_comercial_novo_pedido(org,'personalizado','pix',personalizada,6996,3,150);
     raise exception 'Preço diferente da cotação foi aceito';
@@ -106,6 +125,12 @@ begin
   if public.cn_comercial_liquidar_teste(pedido,mp,'charged_back',4990,instante+interval '2 seconds','pix') <> 'revisao' then
     raise exception 'Contestação não encaminhada para revisão';
   end if;
+  perform set_config('request.jwt.claim.sub',gen_random_uuid()::text,true);
+  begin
+    perform public.cn_comercial_pedido_para_conciliar(pedido);
+    raise exception 'Conciliação liberada para usuário sem papel administrativo';
+  exception when insufficient_privilege then null;
+  end;
   if (select count(*) from cn_comercial.eventos_pagamento where mp_id=mp) <> 3 then
     raise exception 'Contestação sem histórico';
   end if;

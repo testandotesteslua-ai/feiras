@@ -37,3 +37,22 @@ Deno.test("checkout permanece indisponível sem ativação explícita", async ()
     if (anterior !== undefined) Deno.env.set("CN_COMERCIAL_MP_TESTE", anterior);
   }
 });
+
+Deno.test("rota de conciliação requer sessão antes de consultar o provedor", async () => {
+  const nomes = ["CN_COMERCIAL_MP_TESTE", "CN_COMERCIAL_ORIGEM_TESTE"];
+  const anteriores = nomes.map((nome) => Deno.env.get(nome));
+  Deno.env.set(nomes[0], "true");
+  Deno.env.set(nomes[1], "https://example.com");
+  try {
+    const resp = await atender(new Request("https://example.com/conciliar", {
+      method: "POST", headers: { Origin: "https://example.com" },
+    }));
+    assert(resp.status === 401, "Conciliação acessível sem sessão");
+  } finally {
+    nomes.forEach((nome, i) => {
+      const valor = anteriores[i];
+      if (valor === undefined) Deno.env.delete(nome);
+      else Deno.env.set(nome, valor);
+    });
+  }
+});

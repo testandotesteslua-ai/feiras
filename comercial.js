@@ -41,11 +41,11 @@ function alerta(texto) {
 function tabela(pedidos,admin=false) {
   if (!pedidos.length) return "<p>Nenhum pedido comercial registrado.</p>";
   return `<div class="cn-comercial-tabela" tabindex="0" role="region" aria-label="Histórico de pedidos">
-    <table><thead><tr>${admin ? "<th>Organização</th>" : ""}<th>Oferta</th><th>Data</th><th>Forma</th><th>Valor</th><th>Situação</th></tr></thead>
+    <table><thead><tr>${admin ? "<th>Organização</th>" : ""}<th>Oferta</th><th>Data</th><th>Forma</th><th>Valor</th><th>Situação</th>${admin ? "<th>Conciliação</th>" : ""}</tr></thead>
     <tbody>${pedidos.map((p)=>`<tr>${admin ? `<td>${escapar(p.organizacao)}</td>` : ""}
       <td>${escapar(p.oferta ?? p.nome)}</td><td>${dataLocal(p.criado_em)}</td>
       <td>${p.meio === "pix" ? "Pix" : "Cartão"}</td><td>${valor(p.valor_centavos)}</td>
-      <td>${escapar(status[p.estado] ?? p.estado)}</td></tr>`).join("")}</tbody></table></div>`;
+      <td>${escapar(status[p.estado] ?? p.estado)}</td>${admin ? `<td><button type="button" data-conciliar="${escapar(p.id)}">Consultar Mercado Pago</button></td>` : ""}</tr>`).join("")}</tbody></table></div>`;
 }
 
 function organizacoes() {
@@ -203,6 +203,17 @@ app.addEventListener("click",async (ev)=>{
   if (botao.dataset.modo) {
     estado.modo = botao.dataset.modo;
     try { await desenhar(); } catch { mostrarErro("Não foi possível carregar o painel."); }
+  } else if (botao.dataset.conciliar) {
+    botao.disabled = true;
+    try {
+      const {data,error} = await sb.functions.invoke("comercial-mercado-pago-teste/conciliar",{
+        body:{pedido:botao.dataset.conciliar},
+      });
+      if (error) throw error;
+      await desenhar();
+      mostrarErro(`Conciliação · ${data.encontrados} encontrados, ${data.processados} processados, ${data.falhas} falhas de consulta.`);
+    } catch { mostrarErro("A conciliação de teste está indisponível para este pedido."); }
+    finally { botao.disabled = false; }
   } else if (botao.dataset.oferta) {
     const o = botao.dataset.oferta === "personalizado" ? estado.cotacao
       : estado.catalogo.find((item)=>item.codigo===botao.dataset.oferta);
