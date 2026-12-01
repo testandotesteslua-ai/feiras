@@ -92,6 +92,20 @@ begin
   if (select reservado from cn_comercial.saldos(org_a) where tipo='expositor') <> 130 then
     raise exception 'Devolução não repôs capacidade';
   end if;
+  if not cn_comercial.registrar_participacao(org_a, inscricao, false)
+     or cn_comercial.registrar_participacao(org_a, inscricao, false) then
+    raise exception 'Reconfirmação não idempotente';
+  end if;
+  if (select reservado from cn_comercial.saldos(org_a) where tipo='expositor') <> 129 then
+    raise exception 'Reconfirmação não consumiu crédito';
+  end if;
+  if not cn_comercial.registrar_participacao(org_a, inscricao, true)
+     or cn_comercial.registrar_participacao(org_a, inscricao, true) then
+    raise exception 'Segunda devolução não idempotente';
+  end if;
+  if (select reservado from cn_comercial.saldos(org_a) where tipo='expositor') <> 130 then
+    raise exception 'Segunda devolução não repôs capacidade';
+  end if;
   perform cn_comercial.registrar_participacao(org_a, inscricao_passada, false);
   update public.edicoes set data=atraso-31 where id=evento_c;
   begin
