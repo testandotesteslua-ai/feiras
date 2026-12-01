@@ -1,3 +1,4 @@
+set local lock_timeout = '3s';
 CREATE OR REPLACE FUNCTION public.escolher_vaga(p_inscricao uuid, p_vaga uuid)
  RETURNS void
  LANGUAGE plpgsql
