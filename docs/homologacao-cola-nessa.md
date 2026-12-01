@@ -42,7 +42,7 @@ O retorno de 1º de dezembro às 19h49 de Brasília confirmou a identidade do ve
 
 ## Checkout da inscrição na Feira A
 
-Em 1º de dezembro de 2026 às 20h11 de Brasília, o checkout da edição de teste aprovou R$ 10,00. O Supabase registrou a mesma operação, o valor esperado, o vendedor de teste correto e a inscrição paga, sem comprovante manual. A expositora escolheu a vaga 7 no app. A consulta posterior ao banco confirmou a vaga vinculada à inscrição paga e a ocupação registrada no mapa.
+Em 1º de dezembro de 2026 às 20h11 de Brasília, o checkout da edição de teste aprovou R$ 10,00. O Supabase registrou a mesma operação, o valor esperado, o vendedor de teste correto e a inscrição paga, sem comprovante manual. A expositora escolheu a vaga 7 no app. A consulta posterior ao banco confirmou a vaga vinculada à inscrição paga e a ocupação registrada no mapa. O extrato da conta vendedora de teste exibiu a mesma operação como venda de R$ 10,00 às 20h11, confirmando o recebimento na conta esperada. O extrato não identifica a aplicação que assinou a notificação.
 
 As duas notificações do Mercado Pago para essa operação receberam HTTP 401 por assinatura divergente. A inscrição foi conciliada após o retorno ao Cola Nessa e a consulta de pagamento ao provedor. O fluxo de compra e conciliação após retorno está verificado com a credencial direta de teste. A confirmação por webhook sem retorno do comprador e a emissão usando a credencial OAuth do vendedor continuam pendentes.
 
