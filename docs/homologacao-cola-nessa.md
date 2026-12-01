@@ -36,7 +36,7 @@ A pasta inicial estava vazia. A cópia local foi obtida da `main` em `0f76254`. 
 
 ## Reteste OAuth da Feira A
 
-O retorno de 1º de dezembro às 19h49 de Brasília confirmou a identidade do vendedor esperado. A função bloqueou a troca de credencial porque o campo `live_mode` do Mercado Pago não confirmou modo de teste. O vínculo anterior continuou registrado. A solicitação OAuth agora envia `test_token` como texto, conforme o exemplo oficial, e mantém a validação de modo e identidade antes de gravar. O teste automatizado simula a aceitação em teste e o bloqueio da resposta de produção. A reconexão com o Mercado Pago ainda precisa de uma nova autorização da mesma conta vendedora.
+O retorno de 1º de dezembro às 19h49 de Brasília confirmou a identidade do vendedor esperado. A função bloqueou a troca de credencial porque o campo `live_mode` do Mercado Pago não confirmou modo de teste. O vínculo anterior continuou registrado. A solicitação OAuth agora envia `test_token` como texto, conforme o exemplo oficial, e mantém a validação de modo e identidade antes de gravar. O teste automatizado simula a aceitação em teste e o bloqueio da resposta de produção. O reteste real às 19h58 de Brasília ainda confirmou o vendedor e foi bloqueado pelo mesmo critério de ambiente. A mudança de formato, embora testada, não resolveu a divergência na resposta real do provedor. O checkout e a conciliação do piloto não foram alterados. A próxima validação é a consulta OAuth existente da aplicação Marketplace Teste, com PKCE e somente leitura de registros históricos.
 
 ## Situação funcional e pendências
 
