@@ -1,0 +1,60 @@
+# Cola Nessa · Documento mestre de homologação
+
+Revisão de 1º de dezembro de 2026
+
+**Situação:** correções publicadas. O pagamento das inscrições pelo OAuth do organizador ainda não está homologado. A monetização continua sem cobranças reais.
+
+## Versão publicada
+
+- Commit funcional `62558546af4ceea85aed7b641c17589a4c3f112b` na `main`. [GitHub](https://github.com/testandotesteslua-ai/feiras/commit/62558546af4ceea85aed7b641c17589a4c3f112b)
+- Cloudflare Pages confirmou o deploy de produção `9c0f6573-867b-4eb5-ab4b-72db73bab9aa` para o commit funcional. O HTML público respondeu 200 e informa a versão `202611281039`. [Ambiente oficial](https://colanessa.pages.dev/)
+- Supabase com `mercado-pago-oauth-retorno` versão 58 e `asaas-sandbox` versão 11. O código consultado no serviço corresponde aos arquivos publicados.
+- Migração oficial `20261201220734_proteger_vinculos_e_financas_pre_inscricoes` aplicada e validada no banco.
+
+A pasta inicial estava vazia. A cópia local foi obtida da `main` em `0f76254`. Sessões anteriores continham artefatos locais de QA de pagamentos e uma interface comercial fora do GitHub. O Supabase oficial também contém funções e migrações posteriores à base do repositório. O histórico local de migrações é parcial e precisa ser reconciliado antes de reproduzir o esquema completo.
+
+## Bugs corrigidos e implementações
+
+- O webhook verifica a assinatura e usa a referência da cobrança retornada pelo provedor. Confere vendedor, organização piloto, moeda e valor. Solicita nova entrega quando a preferência ainda está sendo gravada.
+- A reabertura do checkout confere a preferência, o item, o valor, a moeda e a ausência de comissão.
+- As operações do Asaas devolvem HTTP 410 e os webhooks históricos são encerrados com HTTP 204. As duas conexões históricas, sem checkout em andamento, foram preservadas.
+- A pré-inscrição só pode se vincular a inscrição da mesma edição. A API deixou de alterar diretamente os dados financeiros e o vínculo. A rotina autorizada de vínculo e o anexo de comprovante continuam disponíveis.
+
+## Testes e evidências
+
+| Verificação | Resultado e alcance |
+| --- | --- |
+| `node --experimental-transform-types --test scripts/check-payment-edges.test.mjs` | Cinco testes passaram com provedor e banco simulados. Cobertura de assinatura, estados aprovado, pendente, recusado e reembolsado encaminhados à conciliação, vendedor e valor divergentes, preferência em gravação, comissão e Asaas. |
+| `node scripts/check-client-security.mjs`, `node --check sw.js` e `git diff --check` | Passaram. Três scripts embutidos no HTML oficial também passaram na validação de sintaxe. |
+| HTTPS oficial | Página e manifesto HTTP 200. Ícone iOS PNG 180×180. Callback OAuth HTTP 200. Operação sem autenticação e webhook sem assinatura HTTP 401. Asaas HTTP 410 e webhook legado HTTP 204. |
+| Conciliação no banco | Teste em transação revertida. Reentrega do mesmo identificador manteve a confirmação. Valor divergente e modo de produção foram ignorados. |
+| Autorização no banco | Teste em transação revertida. Proprietária autorizada, integrante restrita com edição e limpeza bloqueadas, acesso de equipe negado em outra organização. |
+| Migração | Restrição validada no catálogo. Gravação financeira e vínculo direto bloqueados ao papel autenticado. Anexo e rotina autorizada continuam permitidos. A tabela estava vazia antes e depois. |
+| Feira A histórica | Duas cobranças de teste constam conciliadas com o valor na inscrição. Uma tem vaga registrada. São registros do checkout com credencial direta de vendedor de teste. |
+| Mercado Pago | A aplicação de teste não retornou notificações. O histórico da aplicação principal mostra três eventos legados `order` rejeitados com 401. A avaliação do pagamento recente pelo provedor retornou erro genérico nas duas aplicações. |
+| Desktop, mobile e console | A automação do navegador e a alternativa com Edge em segundo plano ficaram indisponíveis. O teste de instalação no iPhone também segue pendente. |
+
+## Situação funcional e pendências
+
+| Área | Implementado ou observado | Homologação pendente |
+| --- | --- | --- |
+| Mercado Pago | Piloto com credencial direta de vendedor de teste. Retorno OAuth com armazenamento cifrado. Conciliação sem comissão na rota atual. | Usar o OAuth na emissão e renovar a credencial. Validar entrega assinada, recebedor correto, aprovação, pendência, recusa, retorno ao mapa, concorrência e reembolso no provedor. |
+| Segurança | Políticas, privilégios, rotinas e gatilhos consultados. Tabelas de credenciais e pagamentos do piloto sem leitura de cliente. Políticas de escrita de inscrições e pré-inscrições são restritivas. | Matriz completa por perfil e revisão de dados retornados por APIs e arquivos. |
+| Colaboradores | Compartilhamento, inclusão de conta confirmada, edição e remoção no código. A base tinha uma integrante restrita e nenhuma com as duas permissões adicionais. | Convite, concessão e revogação completas em sessões separadas. |
+| Notificações | Preferências por perfil, gatilhos, lembretes, leitura do chat e destinos existentes. | Entrega, duplicidade, destinatários, contador e navegação em sessões reais. |
+| Inscrições e vagas | Registro, edição gratuita, ordenação, fluxo de mapa, cancelamento e feedback no código. Unicidade de vaga por edição no banco. | Fluxos gratuito, pago e patrocinado, reserva, cancelamento e feedback da mesma organização. |
+| Suporte | Tela pública, assuntos guiados, histórico por perfil, chat e identificação administrativa existentes. Banco valida o contexto e deriva a identidade administrativa da mensagem. | Criar e responder com perfis diferentes, encerrar, verificar listas, contadores e avisos. |
+| Administração | Painel enxuto com áreas próprias na versão publicada. | Sessão administrativa, indicadores, navegação, financeiro e planos. |
+| Interface | Logo e paleta oficiais no código. Manifesto e arquivo de ícone iOS verificados por HTTP. | Visuais e interações assinadas em desktop e mobile e instalação no iPhone. |
+| Monetização | Backend separado com catálogo, pedidos, créditos, reservas, histórico e conciliação de teste. Zero ofertas ativas, organizações habilitadas para compra de teste ou pedidos. | Após homologar as inscrições, integrar interface e validar regra da edição gratuita, consumo na publicação, benefício único e vencimento. |
+
+## Riscos e próximos passos
+
+1. Completar primeiro o fluxo OAuth de teste da Feira A. Confirmar vendedor e transação no provedor, webhook assinado, pagamento na inscrição e transição do mapa.
+2. Conciliar reembolsos e estornos do provedor. A rotina atual preserva a aprovação anterior após esses eventos. Revisar no provedor duas preferências históricas do fluxo com comissão que não têm aprovação registrada antes de encerrar a conciliação legada.
+3. Completar a homologação com expositor, organizador, colaborador completo e restrito, administrador e usuário novo em organizações distintas. Em seguida testar o catálogo e o consumo de créditos.
+4. Reconciliar o histórico de migrações e funções entre o Supabase e o GitHub sem reaplicar migrações já executadas.
+
+A responsável pelo projeto precisa concluir o consentimento da conta vendedora de teste e disponibilizar as sessões de homologação. Decisões de catálogo e ativação de cobranças reais exigem aprovação específica. Não foram feitas cobranças reais.
+
+[Checkout Pro com OAuth](https://www.mercadopago.com.br/developers/pt/docs/checkout-pro-preferences/how-tos/integrate-marketplace) · [Renovação OAuth](https://www.mercadopago.com.br/developers/en/docs/security/oauth/renewal)
