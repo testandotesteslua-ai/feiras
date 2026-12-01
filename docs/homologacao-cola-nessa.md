@@ -40,6 +40,12 @@ O retorno de 1º de dezembro às 19h49 de Brasília confirmou a identidade do ve
 
 Às 20h01 de Brasília, o vendedor concluiu a consulta OAuth independente na aplicação Marketplace Teste. A consulta autenticada, que valida a conta de teste e o recebedor, retornou um pagamento histórico de R$ 10,00 aprovado (`accredited`) sem comissão de marketplace registrada. A API reportou `live_mode: true` **no objeto do pagamento**. Isso não identifica o modo da credencial que o aplicativo recebe no retorno OAuth. A preferência de controle com comissão zero tinha vendedor coerente e nenhum pagamento, assim como o controle histórico com comissão. O pagamento aprovado e sua preferência não foram encontrados nas tabelas de conciliação atual ou legada das inscrições. A leitura OAuth histórica está comprovada. A criação de uma cobrança de inscrição com essa autorização e o processamento pelo webhook do Cola Nessa ainda precisam ser verificados.
 
+## Checkout da inscrição na Feira A
+
+Em 1º de dezembro de 2026 às 20h11 de Brasília, o checkout da edição de teste aprovou R$ 10,00. O Supabase registrou a mesma operação, o valor esperado, o vendedor de teste correto e a inscrição paga, sem comprovante manual. A inscrição está confirmada e a escolha de uma das 18 vagas ainda estava pendente na verificação do banco.
+
+As duas notificações do Mercado Pago para essa operação receberam HTTP 401 por assinatura divergente. A inscrição foi conciliada após o retorno ao Cola Nessa e a consulta de pagamento ao provedor. O fluxo de compra e conciliação após retorno está verificado com a credencial direta de teste. A confirmação por webhook sem retorno do comprador e a emissão usando a credencial OAuth do vendedor continuam pendentes.
+
 ## Situação funcional e pendências
 
 | Área | Implementado ou observado | Homologação pendente |
