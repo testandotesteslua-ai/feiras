@@ -189,6 +189,16 @@ function paymentMatches(payment: any, charge: any) {
     numericId.test(String(payment.id));
 }
 
+function preferenceMatches(preference: any, charge: any) {
+  const items = preference?.items;
+  if (!Array.isArray(items) || items.length !== 1) return false;
+  const [item] = items;
+  return preferenceId.test(preference.id ?? "") && preference.external_reference === charge.referencia &&
+    String(preference.collector_id) === charge.vendedor_id && Number(preference.marketplace_fee ?? 0) === 0 &&
+    item?.id === charge.inscricao_id && item.currency_id === "BRL" && item.quantity === 1 &&
+    Math.round(Number(item.unit_price) * 100) === charge.total_centavos;
+}
+
 async function closePreference(id: string, headers: Record<string, string>) {
   const end = new Date(Date.now() - 1000);
   await requestJson(mercadoPago + "/checkout/preferences/" + id, {
@@ -290,26 +300,24 @@ async function paymentWebhook(req: Request, url: URL) {
 
   const body = await req.json().catch(() => null);
   if (body?.type !== "payment") return new Response(null, { status: 200 });
-  const reference = url.searchParams.get("ref") ?? "";
-  let [charge] = uuid.test(reference) ? await database(chargeTable + "?referencia=eq." + reference) : [];
-  if (uuid.test(reference) && !charge) return new Response(null, { status: 200 });
-  if (charge && !charge.preferencia_id) return new Response(null, { status: 503 });
-  // The URL reference and webhook body only route the lookup. The seller's API verifies all payment data.
-  const seller = charge?.vendedor_id ?? String(body.user_id ?? "");
-  if (!numericId.test(seller)) return new Response(null, { status: 200 });
-  if (seller !== pilotSellerId || (charge && charge.organizacao_id !== pilotOrganization)) {
-    return new Response(null, { status: 200 });
-  }
   if (!await isTestSeller(pilotTestToken, pilotSellerId)) return new Response(null, { status: 503 });
   const headers = pilotPaymentHeaders();
   const payment = await paymentById(id, headers);
+  if (!payment) {
+    // The payment can take time to appear in the API. Request another delivery for a known reference.
+    const reference = url.searchParams.get("ref") ?? "";
+    const [known] = uuid.test(reference) ? await database(chargeTable + "?select=referencia&referencia=eq." +
+      reference + "&organizacao_id=eq." + pilotOrganization + "&vendedor_id=eq." + pilotSellerId) : [];
+    return new Response(null, { status: known ? 503 : 200 });
+  }
   if (String(payment?.id) !== id || !uuid.test(payment?.external_reference ?? "")) {
-    return new Response(null, { status: payment || !charge ? 200 : 503 });
+    return new Response(null, { status: 200 });
   }
-  if (!charge) [charge] = await database(chargeTable + "?referencia=eq." + payment.external_reference);
-  if (charge?.preferencia_id && charge.organizacao_id === pilotOrganization) {
-    await applyPayment(payment, charge, headers);
-  }
+  // Only the reference returned by Mercado Pago for the signed payment ID identifies a charge.
+  const [charge] = await database(chargeTable + "?referencia=eq." + payment.external_reference);
+  if (!charge || !paymentMatches(payment, charge)) return new Response(null, { status: 200 });
+  if (!charge.preferencia_id) return new Response(null, { status: 503 });
+  await applyPayment(payment, charge, headers);
   return new Response(null, { status: 200 });
 }
 
@@ -369,10 +377,14 @@ async function inscriptionCheckout(user: string, body: any) {
       return response();
     }
     const preference = await requestJson(mercadoPago + "/checkout/preferences/" + charge.preferencia_id, { headers });
-    if (String(preference?.collector_id) !== pilotSellerId || preference?.external_reference !== charge.referencia) {
+    if (preference?.id !== charge.preferencia_id || String(preference?.collector_id) !== pilotSellerId ||
+        preference?.external_reference !== charge.referencia) {
       return json({ erro: "O Mercado Pago não confirmou a cobrança anterior." }, 502);
     }
     if (String(preference.metadata?.colanessa_teste_direto) === "true" || charge.situacao !== "novo" || charge.pagamento_id) {
+      if (!preferenceMatches(preference, charge)) {
+        return json({ erro: "A cobrança anterior precisa ser revisada antes de reabrir o checkout." }, 409);
+      }
       return response(checkoutUrl(charge.checkout_url));
     }
 
@@ -439,11 +451,7 @@ async function inscriptionCheckout(user: string, body: any) {
     preference = await recoverPreference(charge.referencia, headers);
     if (!preference) return json({ erro: "Checkout em confirmação. Consulte novamente antes de tentar pagar." }, 409);
   }
-  const item = preference?.items?.[0];
-  if (!preferenceId.test(preference?.id ?? "") || preference.external_reference !== charge.referencia ||
-    String(preference.collector_id) !== charge.vendedor_id || Number(preference.marketplace_fee ?? 0) !== 0 ||
-    preference.items.length !== 1 || item?.id !== id || item.currency_id !== "BRL" ||
-    item.quantity !== 1 || Math.round(Number(item.unit_price) * 100) !== total) {
+  if (!preferenceMatches(preference, charge)) {
     return json({ erro: "O Mercado Pago retornou uma preferência diferente da inscrição." }, 502);
   }
   const checkout = checkoutUrl(preference.init_point);
