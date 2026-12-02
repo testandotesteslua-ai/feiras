@@ -1,0 +1,1 @@
+alter table public.edicoes add column if not exists exigir_identificacao_montagem boolean not null default true; comment on column public.edicoes.exigir_identificacao_montagem is 'Se verdadeiro, solicitar identificacao da equipe de montagem nesta edicao; padrao preserva comportamento existente.';

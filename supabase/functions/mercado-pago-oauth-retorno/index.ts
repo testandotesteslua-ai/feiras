@@ -162,8 +162,15 @@ function readWebhookSecret(name: string) {
   return value && !/^[*•●·.]+$/u.test(value) ? value : undefined;
 }
 
-const checkoutWebhookSecret = readWebhookSecret("MERCADO_PAGO_CHECKOUT_WEBHOOK_SECRET");
-const webhookSecret = checkoutWebhookSecret || readWebhookSecret("MERCADO_PAGO_WEBHOOK_TEST_SECRET");
+// Registrations in this function use only the verified pilot seller. A notification may
+// be signed by the application that issued the preference or by the dashboard simulator.
+const webhookSecrets = [
+  readWebhookSecret("MERCADO_PAGO_CHECKOUT_SOURCE_WEBHOOK_SECRET"),
+  readWebhookSecret("MERCADO_PAGO_CHECKOUT_WEBHOOK_SECRET"),
+  readWebhookSecret("MERCADO_PAGO_WEBHOOK_TEST_SECRET"),
+].filter((secret): secret is string => Boolean(secret));
+const webhookKeys = [...new Set(webhookSecrets)].map((secret) =>
+  crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]));
 // The existing Feira A is the pilot organization. Sandbox payments never update other events.
 const pilotOrganization = "efbef4e2-687c-4d21-9dd6-502fc377bd71";
 const webhookOnlyPilotEdition = "19c90905-8da5-43f9-99a3-c4b397da7118";
@@ -271,7 +278,7 @@ async function reconcile(charge: any, headers: Record<string, string>, paymentId
 
 async function paymentWebhook(req: Request, url: URL) {
   if (req.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
-  if (!webhookSecret) return new Response(null, { status: 503 });
+  if (!webhookKeys.length) return new Response(null, { status: 503 });
   const ids = url.searchParams.getAll("data.id");
   const id = ids[0] ?? "";
   const requestId = req.headers.get("x-request-id") ?? "";
@@ -291,11 +298,12 @@ async function paymentWebhook(req: Request, url: URL) {
     console.warn("MP checkout webhook: formato de assinatura invalido", { signaturePresent: !!signature });
     return new Response(null, { status: 401 });
   }
-  const key = await crypto.subtle.importKey("raw", encoder.encode(webhookSecret),
-    { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
   const bytes = Uint8Array.from(hash.match(/../g)!, (byte) => parseInt(byte, 16));
-  if (!await crypto.subtle.verify("HMAC", key, bytes, encoder.encode(`id:${id};request-id:${requestId};ts:${ts};`))) {
-    console.warn("MP checkout webhook: assinatura nao confere", { checkoutSecretConfigured: !!checkoutWebhookSecret });
+  const manifest = encoder.encode(`id:${id};request-id:${requestId};ts:${ts};`);
+  const verified = await Promise.all(webhookKeys.map(async (key) =>
+    crypto.subtle.verify("HMAC", await key, bytes, manifest)));
+  if (!verified.includes(true)) {
+    console.warn("MP checkout webhook: assinatura nao confere", { chavesConfiguradas: webhookKeys.length });
     return new Response(null, { status: 401 });
   }
 
@@ -353,7 +361,7 @@ async function inscriptionCheckout(user: string, body: any) {
   const eligible = !!organization && ins.status === "confirmada" && !ins.isento && !ins.pago && !ins.pago_sinal &&
     !(Number(ins.valor_pago) > 0) && !(Number(ins.credito_usado) > 0) && !ins.tem_comprovante &&
     !edition.gratuita && !edition.cancelada_em && Number.isSafeInteger(total) && total > 0 && total <= 2147483647;
-  const active = !!webhookSecret && !!pilotTestToken && (!charge || charge.vendedor_id === pilotSellerId);
+  const active = webhookKeys.length > 0 && !!pilotTestToken && (!charge || charge.vendedor_id === pilotSellerId);
   const response = (checkout?: string) => json({
     disponivel: eligible && active,
     aprovado: charge?.situacao === "confirmado",

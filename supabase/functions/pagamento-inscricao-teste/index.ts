@@ -1,6 +1,7 @@
-const origin = "https://testandotesteslua-ai.github.io";
-const headers = {
-  "Access-Control-Allow-Origin": origin,
+const githubOrigin = "https://testandotesteslua-ai.github.io";
+const cloudflareOrigin = "https://colanessa.pages.dev";
+const corsHeaders = {
+  "Vary": "Origin",
   "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Cache-Control": "no-store",
@@ -9,10 +10,6 @@ const api = "https://api.mercadopago.com";
 const testSellerId = 3870233502;
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const testOrderId = /^ORDTST[A-Z0-9]{10,40}$/;
-
-function reply(data: object, status = 200) {
-  return Response.json(data, { status, headers });
-}
 
 const db = Deno.env.get("SUPABASE_URL");
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -62,6 +59,12 @@ async function mercadoPago(path: string, init: RequestInit = {}) {
 }
 
 Deno.serve(async (req) => {
+  const origin = req.headers.get("Origin");
+  const headers = new Headers(corsHeaders);
+  if (origin === githubOrigin || origin === cloudflareOrigin) {
+    headers.set("Access-Control-Allow-Origin", origin);
+  }
+  const reply = (data: object, status = 200) => Response.json(data, { status, headers });
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers });
   if (req.method !== "POST") return reply({ erro: "Método inválido." }, 405);
   try {
@@ -128,7 +131,8 @@ Deno.serve(async (req) => {
     } else if (body.acao === "pagar") {
       const seller = await mercadoPago("/users/me");
       if (Number(seller.id) !== testSellerId) return reply({ erro: "Conta de teste do vendedor não reconhecida." }, 502);
-      const callback = `${origin}/feiras/?abrir=ed&id=${edition.id}`;
+      const site = origin === cloudflareOrigin ? cloudflareOrigin : `${githubOrigin}/feiras`;
+      const callback = `${site}/?abrir=ed&id=${edition.id}`;
       const amount = Number(row.valor).toFixed(2);
       const order = await mercadoPago("/v1/orders", {
         method: "POST",

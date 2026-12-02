@@ -8,6 +8,8 @@ const inscription = "11111111-1111-4111-8111-111111111111";
 const reference = "22222222-2222-4222-8222-222222222222";
 const paymentId = "98765";
 const signatureKey = "local-test-fixture";
+const sourceSignatureKey = "local-source-fixture";
+const legacySignatureKey = "local-legacy-fixture";
 const edge = "https://test.invalid/functions/v1/mercado-pago-oauth-retorno";
 const checkout = "https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=123-abc";
 const charge = {
@@ -27,7 +29,9 @@ globalThis.Deno = {
     MERCADO_PAGO_CLIENT_ID: "fixture-client",
     MERCADO_PAGO_CLIENT_SECRET: "fixture-secret",
     MERCADO_PAGO_TEST_ACCESS_TOKEN: "TEST-fixture",
+    MERCADO_PAGO_CHECKOUT_SOURCE_WEBHOOK_SECRET: sourceSignatureKey,
     MERCADO_PAGO_CHECKOUT_WEBHOOK_SECRET: signatureKey,
+    MERCADO_PAGO_WEBHOOK_TEST_SECRET: legacySignatureKey,
   })[name] },
   serve: (callback) => { handle = callback; },
 };
@@ -71,15 +75,17 @@ test("OAuth da Feira A solicita credencial de teste no formato documentado", asy
   }
 });
 
-function webhook({ ref = reference, status = "approved", valid = true, localCharge = charge, amount = 10 } = {}) {
+function webhook({
+  ref = reference, status = "approved", signingKey = signatureKey, localCharge = charge, amount = 10,
+} = {}) {
   const actions = [];
   const ts = String(Date.now());
   const requestId = "fixture-request";
-  const digest = createHmac("sha256", signatureKey)
+  const digest = createHmac("sha256", signingKey)
     .update(`id:${paymentId};request-id:${requestId};ts:${ts};`).digest("hex");
   const request = new Request(edge + "/pagamentos?" + new URLSearchParams({ "data.id": paymentId, ref }), {
     method: "POST",
-    headers: { "x-request-id": requestId, "x-signature": `ts=${ts},v1=${valid ? digest : "0".repeat(64)}` },
+    headers: { "x-request-id": requestId, "x-signature": `ts=${ts},v1=${digest}` },
     body: JSON.stringify({ type: "payment", user_id: "1" }),
   });
   const fetchMock = async (input, init) => {
@@ -108,7 +114,7 @@ function webhook({ ref = reference, status = "approved", valid = true, localChar
 }
 
 test("webhook usa a referência consultada e mantém os estados do provedor", async (t) => {
-  for (const status of ["approved", "pending", "rejected", "refunded"]) {
+  for (const status of ["approved", "pending", "rejected", "cancelled", "refunded", "charged_back"]) {
     const { request, actions, fetchMock } = webhook({ status, ref: inscription });
     t.mock.method(globalThis, "fetch", fetchMock);
     assert.equal((await handlePayment(request)).status, 200);
@@ -134,8 +140,18 @@ test("webhook aguarda a preferência e rejeita divergências financeiras", async
   }
 });
 
+test("webhook aceita as chaves configuradas para origem, checkout e teste", async (t) => {
+  for (const signingKey of [sourceSignatureKey, signatureKey, legacySignatureKey]) {
+    const { request, actions, fetchMock } = webhook({ signingKey });
+    t.mock.method(globalThis, "fetch", fetchMock);
+    assert.equal((await handlePayment(request)).status, 200);
+    assert.equal(actions.length, 1);
+    t.mock.restoreAll();
+  }
+});
+
 test("webhook rejeita assinatura incorreta antes de consultar dados", async (t) => {
-  const { request } = webhook({ valid: false });
+  const { request } = webhook({ signingKey: "unconfigured-fixture" });
   const fetch = t.mock.method(globalThis, "fetch", () => assert.fail("Consulta com assinatura inválida"));
   assert.equal((await handlePayment(request)).status, 401);
   assert.equal(fetch.mock.callCount(), 0);

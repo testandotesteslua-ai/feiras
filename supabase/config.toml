@@ -1,2 +1,29 @@
 [functions.mercado-pago-oauth-retorno]
 verify_jwt = false
+
+[functions.asaas-sandbox]
+verify_jwt = false
+
+[functions.comercial-mercado-pago-teste]
+verify_jwt = false
+
+[functions.excluir-minha-conta]
+verify_jwt = true
+
+[functions.ler-planta]
+verify_jwt = false
+
+[functions.mercado-pago-marketplace-teste]
+verify_jwt = false
+
+[functions.mercado-pago-teste]
+verify_jwt = false
+
+[functions.mercado-pago-webhook-teste]
+verify_jwt = false
+
+[functions.notificacoes-colanessa]
+verify_jwt = false
+
+[functions.pagamento-inscricao-teste]
+verify_jwt = false

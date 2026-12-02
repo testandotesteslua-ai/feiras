@@ -1,0 +1,11 @@
+alter table public.push_preferencias drop constraint push_preferencias_tipo_check;
+alter table public.push_preferencias add constraint push_preferencias_tipo_check check(tipo in ('nova','comprovante','reembolso','confirmada','mapa','vaga','cancelada','edicao_nova','abertura','alteracao','lembrete_evento','pedir_feedback','novo_feedback','reembolsado','admin_nova_org','admin_suporte','admin_denuncia','admin_falha_critica','admin_falha_pagamento','admin_falha_reembolso'));
+alter table public.push_preferencias drop column perfil;
+alter table public.push_preferencias add column perfil text generated always as (case when tipo in ('nova','comprovante','reembolso','novo_feedback') then 'organizadora' when tipo like 'admin_%' then 'admin' else 'expositor' end) stored;
+create function public.cn_central_push() returns trigger language plpgsql security definer set search_path='' as $$declare c public.push_config;begin select * into c from public.push_config where id=1; if c.function_url is not null then perform net.http_post(url:=c.function_url,body:=jsonb_build_object('tipo','admin_'||new.tipo),headers:=jsonb_build_object('Content-Type','application/json','x-hook',c.hook_secret),timeout_milliseconds:=8000);end if;return new;exception when others then return new;end$$;
+revoke execute on function public.cn_central_push() from public,anon,authenticated;
+create trigger cn_chamado_push after insert on public.cn_chamados for each row execute function public.cn_central_push();
+create trigger cn_incidente_push after insert on public.cn_incidentes for each row execute function public.cn_central_push();
+create function public.cn_limitar_chamados() returns trigger language plpgsql security definer set search_path='' as $$begin if new.autor_id is not null then perform pg_advisory_xact_lock(hashtextextended(new.autor_id::text,0));if (select count(*) from public.cn_chamados where autor_id=new.autor_id and criado_em>now()-interval '1 hour')>=5 then raise exception 'Limite de chamados por hora atingido';end if;end if;return new;end$$;
+revoke execute on function public.cn_limitar_chamados() from public,anon,authenticated;
+create trigger cn_chamados_limite before insert on public.cn_chamados for each row execute function public.cn_limitar_chamados();

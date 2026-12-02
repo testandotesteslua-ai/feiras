@@ -1,0 +1,17 @@
+alter table public.perfis add column nome_completo text check(nome_completo is null or (char_length(trim(nome_completo)) between 3 and 150 and trim(nome_completo) ~ '[^[:space:]]+[[:space:]]+[^[:space:]]+'));
+create or replace function public.handle_new_user() returns trigger language plpgsql security definer set search_path='' as $$declare n text;begin n=trim(coalesce(new.raw_user_meta_data->>'nome_completo',''));if char_length(n) not between 3 and 150 or n !~ '[^[:space:]]+[[:space:]]+[^[:space:]]+' then raise exception 'Informe o nome completo';end if;insert into public.perfis(id,nome_completo) values(new.id,n) on conflict do nothing;return new;end$$;
+create function public.cn_salvar_nome(p_nome text) returns void language plpgsql security definer set search_path='' as $$begin if auth.uid() is null then raise exception 'Não autenticado';end if;update public.perfis set nome_completo=trim(p_nome) where id=auth.uid();end$$;
+revoke all on function public.cn_salvar_nome(text) from public,anon;grant execute on function public.cn_salvar_nome(text) to authenticated;
+create function public.cn_identificar_chamados() returns table(chamado_id uuid,nome_completo text,email text) language sql stable security definer set search_path='' as $$select c.id,p.nome_completo,u.email::text from public.cn_chamados c left join public.perfis p on p.id=c.autor_id left join auth.users u on u.id=c.autor_id where auth.uid() is not null and public.is_admin()$$;
+revoke all on function public.cn_identificar_chamados() from public,anon;grant execute on function public.cn_identificar_chamados() to authenticated;
+create table public.cn_mensagens(id uuid primary key default gen_random_uuid(),chamado_id uuid not null references public.cn_chamados(id) on delete cascade,autor_id uuid references auth.users(id) on delete set null default auth.uid(),administracao boolean not null default false,mensagem text not null check(char_length(trim(mensagem)) between 1 and 4000),criado_em timestamptz not null default now());
+alter table public.cn_mensagens enable row level security;
+revoke all on public.cn_mensagens from public,anon,authenticated;
+grant select on public.cn_mensagens to authenticated;
+grant insert(chamado_id,mensagem) on public.cn_mensagens to authenticated;
+create policy cn_mensagem_read on public.cn_mensagens for select to authenticated using(exists(select 1 from public.cn_chamados c where c.id=chamado_id and (c.autor_id=auth.uid() or public.is_admin())));
+create policy cn_mensagem_insert on public.cn_mensagens for insert to authenticated with check(autor_id=auth.uid() and exists(select 1 from public.cn_chamados c where c.id=chamado_id and c.status<>'resolvido' and (c.autor_id=auth.uid() or public.is_admin())));
+create function public.cn_mensagem_preparar() returns trigger language plpgsql security definer set search_path='' as $$begin new.administracao=public.is_admin();if auth.uid() is null then raise exception 'Não autenticado';end if;perform pg_advisory_xact_lock(hashtextextended(auth.uid()::text,1));if (select count(*) from public.cn_mensagens where autor_id=auth.uid() and criado_em>now()-interval '1 minute')>=10 then raise exception 'Limite de mensagens atingido';end if;return new;end$$;
+revoke all on function public.cn_mensagem_preparar() from public,anon,authenticated;
+create trigger cn_mensagem_preparar before insert on public.cn_mensagens for each row execute function public.cn_mensagem_preparar();
+create index cn_mensagens_chamado on public.cn_mensagens(chamado_id,criado_em);

@@ -1,0 +1,4 @@
+alter table public.push_preferencias add column perfil text generated always as (case when tipo in ('nova','comprovante','reembolso','novo_feedback') then 'organizadora' when tipo='admin_nova_org' then 'admin' else 'expositor' end) stored;
+alter table public.push_preferencias drop constraint push_preferencias_tipo_check;
+alter table public.push_preferencias add constraint push_preferencias_tipo_check check(tipo in ('nova','comprovante','reembolso','confirmada','mapa','vaga','cancelada','edicao_nova','abertura','alteracao','lembrete_evento','pedir_feedback','novo_feedback','reembolsado','admin_nova_org'));
+update public.push_preferencias p set ativo=true where exists(select 1 from public.push_subs s join public.perfis f on f.id=s.user_id where s.user_id=p.user_id and f.eh_admin) and (select count(*) from public.push_subs)=1;

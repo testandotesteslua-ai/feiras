@@ -1,0 +1,1 @@
+ALTER TABLE public.edicao_cotas DROP CONSTRAINT IF EXISTS edicao_cotas_segmento_fkey; ALTER TABLE public.edicao_cotas ADD CONSTRAINT edicao_cotas_segmento_nao_vazio CHECK (length(btrim(segmento)) BETWEEN 1 AND 80);

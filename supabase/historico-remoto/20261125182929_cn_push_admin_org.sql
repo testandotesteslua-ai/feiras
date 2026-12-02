@@ -1,0 +1,3 @@
+create function public.cn_push_admin_org() returns trigger language plpgsql security definer set search_path='' as $$declare c public.push_config;begin select * into c from public.push_config where id=1; if c.function_url is not null then perform net.http_post(url:=c.function_url,body:=jsonb_build_object('tipo','admin_nova_org'),headers:=jsonb_build_object('Content-Type','application/json','x-hook',c.hook_secret),timeout_milliseconds:=8000); end if;return new; exception when others then return new;end$$;
+revoke execute on function public.cn_push_admin_org() from public,anon,authenticated;
+create trigger cn_push_admin_org after insert on public.organizacoes for each row execute function public.cn_push_admin_org();

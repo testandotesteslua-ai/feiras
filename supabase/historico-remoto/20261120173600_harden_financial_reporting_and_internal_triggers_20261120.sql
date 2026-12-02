@@ -1,0 +1,1 @@
+revoke execute on function public.total_pago_edicao(uuid), public.resumo_plataforma() from public, anon; grant execute on function public.total_pago_edicao(uuid), public.resumo_plataforma() to authenticated; revoke execute on function public.trg_ed_gratuita(), public.trg_ins_gratuita(), public.rls_auto_enable() from public, anon, authenticated;
