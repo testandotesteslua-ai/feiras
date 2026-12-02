@@ -125,3 +125,7 @@ O histórico também mostra migrações de monetização `20261130175944` a `202
 A homologação espontânea depende de acesso à aplicação Mercado Pago que emite a preferência do piloto e de uma nova operação de teste conduzida sem retorno ao Cola Nessa. A verificação funcional depende de sessões autorizadas de administrador, organizador, colaborador e expositor. O fluxo de exclusão precisa de conta descartável designada para esse teste.
 
 Em uma segunda transação revertida, a rotina aceitou a pendência, preservou a tentativa pendente diante da recusa de outra tentativa, registrou a recusa e o cancelamento da tentativa correta e ignorou a aprovação fora do ambiente de teste. A consulta pós-reversão encontrou zero identificadores de teste persistidos. As chamadas SQL foram sequenciais, e a disputa concorrente por vaga continua na lista de homologação.
+
+A revisão automatizada do login e do suporte foi concluída em 390 px e 1440 px depois da tentativa direta. O teste executou os arquivos estáticos do commit no Chromium, com a biblioteca Supabase obtida do CDN por HTTPS. O suporte abriu e voltou ao login sem rolagem horizontal ou exceção JavaScript. As sessões autenticadas e o envio dos formulários seguem pendentes.
+
+O catálogo do banco confirmou RLS habilitada em organizações, membros, edições, inscrições, pré-inscrições, vagas, chamados, mensagens e preferências de notificação. A inspeção das políticas é evidência de configuração. Os testes de isolamento com sessões de organizações distintas e de permissões individuais continuam pendentes.
