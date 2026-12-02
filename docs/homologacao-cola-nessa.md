@@ -82,3 +82,29 @@ Na compra sem retorno automático, às 22h19 de 1º de dezembro de 2026 em Bras�
 A responsável pelo projeto precisa concluir o consentimento da conta vendedora de teste e disponibilizar as sessões de homologação. Decisões de catálogo e ativação de cobranças reais exigem aprovação específica. Não foram feitas cobranças reais.
 
 [Checkout Pro com OAuth](https://www.mercadopago.com.br/developers/pt/docs/checkout-pro-preferences/how-tos/integrate-marketplace) · [Renovação OAuth](https://www.mercadopago.com.br/developers/en/docs/security/oauth/renewal)
+
+## Retomada em 2 de dezembro de 2026
+
+O checkout local partiu de `874fcdf5f457341a9b0908b4f5bddf94f48f9cd0`, também confirmado como HEAD da `main` no GitHub. O Cloudflare Pages publicou esse commit em produção em 1º de dezembro às 22h30min38s (Brasília), no deploy `9fe9666c-921a-4f38-93da-dc0f844bdf16`. O SHA-256 do HTML servido correspondeu ao arquivo desse commit.
+
+| Atividade | Situação e evidência | Pendente para homologação |
+| --- | --- | --- |
+| Assinatura do Mercado Pago | O código versionado exige HMAC SHA-256 sobre o identificador do pagamento, o identificador da requisição e o timestamp. O histórico registra HTTP 401 para entregas espontâneas e HTTP 200 para a simulação. | Correlacionar a entrega espontânea com a aplicação que assinou o evento e com a versão e configuração implantadas. A versão 63 foi informada na conferência de 2 de dezembro. A leitura do código implantado foi negada nesta sessão. |
+| Compra sem volta, recebimento e vaga | A evidência histórica registra crédito ao vendedor de teste em uma compra confirmada após retorno. A outra inscrição foi confirmada após simulação, com relato de aviso de liberação de vaga. | Observar uma nova operação no provedor, entrega espontânea aceita, crédito na conta do organizador e efeitos na inscrição e no mapa antes de qualquer retorno do comprador. |
+| Idempotência, duplicidade, simultaneidade, pendência e recusa | A suíte existente passou com serviços simulados. O SQL local bloqueia a cobrança por referência e registra outro identificador aprovado como duplicado. | Exercitar reentrega, dois pagamentos e duas compras concorrentes, além das transições pendente e recusada, com o esquema implantado. |
+| Cancelamento, reembolso e vaga | O SQL local preserva a situação de cobranças já confirmadas. O histórico remoto mostra uma migração posterior de reversões. | Comparar o SQL aplicado e validar estorno financeiro, estado da inscrição, vaga e nova entrega do mesmo evento. |
+| Monetização | O histórico remoto registra migrações de catálogo, assinaturas, créditos, reservas, encerramento, cobrança de homologação e conciliação administrativa. | Validar contratação, renovação, vencimento, inadimplência, créditos, reconfirmação, limites, publicação, inscrições e segregação da cobrança do organizador. |
+| Perfis e fluxos | A página pública saiu de “Carregando…” para o login e abriu o formulário de suporte. Página, manifesto e service worker retornaram HTTP 200. | Validar administrador, organizador, colaborador e expositor, isolamento e permissões, notificações, pré-inscrições, suporte autenticado, exclusão com conta descartável, fluxos gratuitos e pagos e visual em mobile e desktop autenticados. |
+| Testes locais | 7 de 7 testes em `scripts/check-payment-edges.test.mjs` passaram com serviços simulados. Também passaram `scripts/check-client-security.mjs`, `node --check sw.js` e `git diff --check`. | Repetir a cobertura para qualquer alteração funcional e registrar as evidências do provedor e do banco. |
+
+### Divergência entre banco e GitHub
+
+Uma consulta somente leitura à tabela de histórico confirmou as três migrações abaixo, posteriores ao commit de 1º de dezembro às 22h30. Elas estão ausentes do checkout. A leitura do SQL original recebeu erro de permissão.
+
+| Versão no Supabase | Migração |
+| --- | --- |
+| `20261202014307` | `proteger_identidade_e_historico_do_suporte` |
+| `20261202014404` | `registrar_reversoes_mercado_pago_no_checkout` |
+| `20261202014809` | `limitar_identificacao_vagas_a_participantes` |
+
+O histórico também mostra migrações de monetização `20261130175944` a `20261130235757` ausentes no GitHub e versões com nomes equivalentes e timestamps diferentes, como `mp_inscricoes_sem_comissao` (`20261127151356` no banco, `20261127151500` no GitHub). A sincronização deve recuperar o SQL original, conferir equivalência e versionar as alterações aplicadas antes de qualquer execução de migração. O inventário acima cobre o recorte retornado, com 30 entradas recentes.
