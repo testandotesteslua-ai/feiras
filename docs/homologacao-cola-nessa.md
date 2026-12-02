@@ -56,6 +56,8 @@ A edição `TESTE · Confirmação automática Feira A` usa uma nova inscrição
 
 Na compra sem retorno automático, às 22h19 de 1º de dezembro de 2026 em Brasília, duas notificações espontâneas corresponderam à referência da nova inscrição e receberam HTTP 401 por assinatura divergente. Na consulta ao banco antes do retorno ao app, a inscrição permanecia sem pagamento registrado. O teste confirma a entrega espontânea e reproduz a falha da assinatura para compras, apesar do HTTP 200 na simulação anterior. A consulta autenticada ao Mercado Pago é o caminho de recuperação para a compra já realizada, sem emitir nova cobrança.
 
+Às 22h29 de Brasília, a simulação para essa segunda operação chegou à rota de pagamentos e retornou HTTP 200. O mesmo pagamento de R$ 10,00 confirmou a inscrição no Supabase, com o vendedor de teste esperado e sem duplicidade registrada. A expositora relatou receber a notificação de liberação de vaga no app. Essa etapa comprova que o webhook com assinatura aceita atualiza uma inscrição ainda não paga. A assinatura das notificações espontâneas da compra continua divergente.
+
 ## Situação funcional e pendências
 
 | Área | Implementado ou observado | Homologação pendente |
