@@ -178,3 +178,48 @@ test("Asaas recusa operações e encerra notificações legadas sem consultar da
   assert.equal(handleAsaas(new Request(url, { method: "OPTIONS" })).status, 204);
   assert.equal(fetch.mock.callCount(), 0);
 });
+
+test("somente a edição de homologação envia a preferência sem retorno ao app", async (t) => {
+  const webhookEdition = "19c90905-8da5-43f9-99a3-c4b397da7118";
+  const pending = { ...charge, preferencia_id: null };
+  for (const edition of [webhookEdition, inscription]) {
+    let outbound;
+    t.mock.method(globalThis, "fetch", async (input, init) => {
+      const url = new URL(input);
+      if (url.pathname === "/auth/v1/user") return Response.json({ id: inscription });
+      if (url.pathname === "/rest/v1/rpc/mp_dados_inscricao_teste") {
+        return Response.json({
+          edicao_id: edition, status: "confirmada", edicoes: { organizacao_id: organization, preco_2m: 10 },
+        });
+      }
+      if (url.pathname === "/rest/v1/organizacoes") return Response.json([{ id: organization }]);
+      if (url.pathname === "/rest/v1/mp_inscricoes_checkout_teste") return Response.json([]);
+      if (url.pathname === "/rest/v1/mp_checkout_inscricoes") {
+        if (init.method === "POST") return Response.json([pending]);
+        if (init.method === "PATCH") return new Response(null, { status: 204 });
+        return Response.json([]);
+      }
+      if (url.pathname === "/users/me") return Response.json({ id: seller, tags: ["test_user"] });
+      if (url.pathname === "/checkout/preferences" && init.method === "POST") {
+        outbound = JSON.parse(init.body);
+        return Response.json(preference);
+      }
+      throw new Error("Chamada inesperada: " + url.pathname);
+    });
+    const response = await handlePayment(new Request(edge, {
+      method: "POST", headers: { Authorization: "Bearer fixture" },
+      body: JSON.stringify({ acao: "inscricao-checkout", inscricao: inscription }),
+    }));
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).checkout, checkout);
+    assert.equal(new URL(outbound.notification_url).searchParams.get("ref"), reference);
+    if (edition === webhookEdition) {
+      assert.equal("back_urls" in outbound, false);
+      assert.equal("auto_return" in outbound, false);
+    } else {
+      assert.equal(outbound.auto_return, "approved");
+      assert.equal(new URL(outbound.back_urls.success).searchParams.get("id"), edition);
+    }
+    t.mock.restoreAll();
+  }
+});

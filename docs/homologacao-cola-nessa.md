@@ -50,6 +50,10 @@ As duas notificações do Mercado Pago para essa operação receberam HTTP 401 p
 
 Em 1º de dezembro de 2026 às 20h35 de Brasília, a simulação na aplicação Cola Nessa Marketplace Teste referente à mesma operação chegou à rota de pagamentos de inscrições e retornou HTTP 200. A inscrição permaneceu paga em R$ 10,00, com a vaga 7 e sem duplicidade registrada. O resultado valida a aceitação do envio simulado para uma operação já conciliada. As notificações espontâneas da compra original receberam HTTP 401. A confirmação de uma nova inscrição somente pela notificação espontânea continua pendente.
 
+### Compra de teste sem retorno ao app
+
+A edição `TESTE · Confirmação automática Feira A` usa uma nova inscrição aprovada de R$ 10,00. O checkout desta edição omite os URLs de retorno e o redirecionamento automático. O teste continua usando a credencial direta do vendedor de teste. A validação deve comparar a entrega espontânea do webhook e a confirmação no banco enquanto a pessoa compradora permanece no Mercado Pago.
+
 ## Situação funcional e pendências
 
 | Área | Implementado ou observado | Homologação pendente |

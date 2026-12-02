@@ -166,6 +166,7 @@ const checkoutWebhookSecret = readWebhookSecret("MERCADO_PAGO_CHECKOUT_WEBHOOK_S
 const webhookSecret = checkoutWebhookSecret || readWebhookSecret("MERCADO_PAGO_WEBHOOK_TEST_SECRET");
 // The existing Feira A is the pilot organization. Sandbox payments never update other events.
 const pilotOrganization = "efbef4e2-687c-4d21-9dd6-502fc377bd71";
+const webhookOnlyPilotEdition = "19c90905-8da5-43f9-99a3-c4b397da7118";
 const pilotSellerId = "3870233502";
 const pilotTestToken = Deno.env.get("MERCADO_PAGO_TEST_ACCESS_TOKEN")?.trim();
 const preferenceId = /^[0-9]+-[a-z0-9-]+$/i;
@@ -431,6 +432,11 @@ async function inscriptionCheckout(user: string, body: any) {
   if (created) {
     const returnUrl = app + "?" + new URLSearchParams({ abrir: "ed", id: ins.edicao_id, "mp-inscricao": "1" });
     const notificationUrl = webhookUrl + "?" + new URLSearchParams({ ref: charge.referencia, source_news: "webhooks" });
+    // This test edition isolates the provider webhook from reconciliation on the buyer's return.
+    const redirect = ins.edicao_id === webhookOnlyPilotEdition ? {} : {
+      back_urls: { success: returnUrl, pending: returnUrl, failure: returnUrl },
+      auto_return: "approved",
+    };
     try {
       preference = await requestJson(mercadoPago + "/checkout/preferences", {
         method: "POST", headers: { ...headers, "Content-Type": "application/json", "X-Idempotency-Key": charge.referencia },
@@ -438,7 +444,7 @@ async function inscriptionCheckout(user: string, body: any) {
           external_reference: charge.referencia, notification_url: notificationUrl,
           metadata: { colanessa_teste_direto: true },
           items: [{ id, title: "Inscrição de teste no Cola Nessa", quantity: 1, currency_id: "BRL", unit_price: total / 100 }],
-          back_urls: { success: returnUrl, pending: returnUrl, failure: returnUrl }, auto_return: "approved",
+          ...redirect,
         }),
       });
     } catch (error) {
