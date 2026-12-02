@@ -8,7 +8,7 @@ Revisão de 1º de dezembro de 2026
 
 - Commit funcional `62558546af4ceea85aed7b641c17589a4c3f112b` na `main`. [GitHub](https://github.com/testandotesteslua-ai/feiras/commit/62558546af4ceea85aed7b641c17589a4c3f112b)
 - Cloudflare Pages confirmou o deploy de produção `9c0f6573-867b-4eb5-ab4b-72db73bab9aa` para o commit funcional. O HTML público respondeu 200 e informa a versão `202611281039`. [Ambiente oficial](https://colanessa.pages.dev/)
-- Supabase com `mercado-pago-oauth-retorno` versão 59 e `asaas-sandbox` versão 11. O código consultado no serviço corresponde aos arquivos publicados.
+- Supabase com `mercado-pago-oauth-retorno` versão 60 e `asaas-sandbox` versão 11. O código consultado no serviço corresponde aos arquivos publicados.
 - Migração oficial `20261201220734_proteger_vinculos_e_financas_pre_inscricoes` aplicada e validada no banco.
 
 A pasta inicial estava vazia. A cópia local foi obtida da `main` em `0f76254`. Sessões anteriores continham artefatos locais de QA de pagamentos e uma interface comercial fora do GitHub. O Supabase oficial também contém funções e migrações posteriores à base do repositório. O histórico local de migrações é parcial e precisa ser reconciliado antes de reproduzir o esquema completo.
@@ -53,6 +53,8 @@ Em 1º de dezembro de 2026 às 20h35 de Brasília, a simulação na aplicação 
 ### Compra de teste sem retorno ao app
 
 A edição `TESTE · Confirmação automática Feira A` usa uma nova inscrição aprovada de R$ 10,00. O checkout desta edição omite os URLs de retorno e o redirecionamento automático. O teste continua usando a credencial direta do vendedor de teste. A validação deve comparar a entrega espontânea do webhook e a confirmação no banco enquanto a pessoa compradora permanece no Mercado Pago.
+
+Na compra sem retorno automático, às 22h19 de 1º de dezembro de 2026 em Brasília, duas notificações espontâneas corresponderam à referência da nova inscrição e receberam HTTP 401 por assinatura divergente. Na consulta ao banco antes do retorno ao app, a inscrição permanecia sem pagamento registrado. O teste confirma a entrega espontânea e reproduz a falha da assinatura para compras, apesar do HTTP 200 na simulação anterior. A consulta autenticada ao Mercado Pago é o caminho de recuperação para a compra já realizada, sem emitir nova cobrança.
 
 ## Situação funcional e pendências
 
