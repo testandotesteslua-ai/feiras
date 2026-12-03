@@ -144,3 +144,9 @@ O piloto com a credencial direta encerrou a validação do webhook espontâneo, 
 - A migração `20261203010840_registrar_origem_oauth_checkout_inscricoes` foi aplicada ao Supabase oficial. As seis cobranças existentes permaneceram identificadas como legadas. O papel autenticado não pode gravar a origem.
 - Nove testes locais passaram com serviços simulados, incluindo emissão com a credencial OAuth, bloqueio da emissão sem o novo vínculo e consulta OAuth no webhook assinado.
 - A emissão no provedor depende de um novo consentimento da conta vendedora de teste da Feira A. A conexão anterior está no formato legado. Após o consentimento, a verificação deve usar uma inscrição de homologação ainda sem preferência e conferir a origem OAuth, o vendedor, o valor e a comissão antes de qualquer pagamento de teste.
+
+### Validação da emissão no Mercado Pago
+
+Em 3 de dezembro de 2026, às 08h12 de Brasília, a expositora de teste abriu o Checkout Pro na edição **TESTE · Emissão OAuth Feira A**. O Supabase oficial registrou a preferência com `emitido_via_oauth = true`, vendedor de teste `3870233502` e valor de R$ 10,00. A preferência foi gravada pela Edge Function v64 após validar o recebedor, o valor e a ausência de comissão. A cobrança permaneceu em estado `novo`, sem identificador de pagamento, e a inscrição permaneceu em aberto.
+
+A emissão por OAuth fica homologada. A renovação e a desconexão da credencial, assim como o pagamento e a conciliação de uma preferência emitida por OAuth, permanecem pendentes. A evidência do piloto com a credencial direta e a vaga 8 consta na seção anterior.
