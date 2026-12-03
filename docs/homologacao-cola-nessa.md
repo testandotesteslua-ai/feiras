@@ -129,3 +129,9 @@ Em uma segunda transação revertida, a rotina aceitou a pendência, preservou a
 A revisão automatizada do login e do suporte foi concluída em 390 px e 1440 px depois da tentativa direta. O teste executou os arquivos estáticos do commit no Chromium, com a biblioteca Supabase obtida do CDN por HTTPS. O suporte abriu e voltou ao login sem rolagem horizontal ou exceção JavaScript. As sessões autenticadas e o envio dos formulários seguem pendentes.
 
 O catálogo do banco confirmou RLS habilitada em organizações, membros, edições, inscrições, pré-inscrições, vagas, chamados, mensagens e preferências de notificação. A inspeção das políticas é evidência de configuração. Os testes de isolamento com sessões de organizações distintas e de permissões individuais continuam pendentes.
+
+## Compra com notificação espontânea em 2 de dezembro de 2026
+
+Às 21h58 de Brasília, a rota `/mercado-pago-oauth-retorno/pagamentos` aceitou uma notificação espontânea do Checkout Pro com HTTP 200. A referência da preferência e o identificador do pagamento nos logs corresponderam ao registro de conciliação de R$ 10,00 no Supabase. A consulta anterior ao retorno da expositora ao Cola Nessa encontrou a inscrição paga e sem vaga atribuída. Depois da escolha pela expositora, a vaga 8 apareceu vinculada à inscrição e ocupada no mapa, com uma única ocupação na edição.
+
+O piloto usou a credencial direta do vendedor de teste. Esta execução valida assinatura e entrega espontânea, conciliação, liberação do mapa e gravação da vaga no cenário aprovado. A emissão usando credencial OAuth do organizador, a renovação, a desconexão e os demais cenários no provedor continuam pendentes.
