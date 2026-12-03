@@ -202,8 +202,12 @@ test("Asaas recusa operações e encerra notificações legadas sem consultar da
 test("somente a edição OAuth exige o vínculo da organizadora para emitir novas preferências", async (t) => {
   const webhookEdition = "19c90905-8da5-43f9-99a3-c4b397da7118";
   const oauthEdition = "6a93aeac-57dd-4605-af48-76b86eea4ea9";
-  for (const [edition, connected] of [[webhookEdition, false], [inscription, false], [oauthEdition, true], [oauthEdition, false]]) {
-    const oauth = edition === oauthEdition;
+  const freshEdition = "6a98f37a-5be1-49e3-b0dd-5b23f32fdeba";
+  for (const [edition, connected] of [
+    [webhookEdition, false], [inscription, false], [oauthEdition, true], [oauthEdition, false],
+    [freshEdition, true], [freshEdition, false],
+  ]) {
+    const oauth = [oauthEdition, freshEdition].includes(edition);
     const available = !oauth || connected;
     const pending = { ...charge, preferencia_id: null, emitido_via_oauth: oauth };
     let outbound;
