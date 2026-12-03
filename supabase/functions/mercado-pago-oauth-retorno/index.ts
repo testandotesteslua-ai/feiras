@@ -180,7 +180,10 @@ const webhookKeys = [...new Set(webhookSecrets)].map((secret) =>
 const pilotOrganization = "efbef4e2-687c-4d21-9dd6-502fc377bd71";
 const webhookOnlyPilotEdition = "19c90905-8da5-43f9-99a3-c4b397da7118";
 const pilotSellerId = "3870233502";
-const oauthTestEdition = "6a93aeac-57dd-4605-af48-76b86eea4ea9";
+const oauthTestEditions = new Set([
+  "6a93aeac-57dd-4605-af48-76b86eea4ea9",
+  "6a98f37a-5be1-49e3-b0dd-5b23f32fdeba",
+]);
 const pilotOAuthPrefix = "checkout-oauth:";
 const pilotTestToken = Deno.env.get("MERCADO_PAGO_TEST_ACCESS_TOKEN")?.trim();
 const preferenceId = /^[0-9]+-[a-z0-9-]+$/i;
@@ -390,7 +393,7 @@ async function inscriptionCheckout(user: string, body: any) {
   const eligible = !!organization && ins.status === "confirmada" && !ins.isento && !ins.pago && !ins.pago_sinal &&
     !(Number(ins.valor_pago) > 0) && !(Number(ins.credito_usado) > 0) && !ins.tem_comprovante &&
     !edition.gratuita && !edition.cancelada_em && Number.isSafeInteger(total) && total > 0 && total <= 2147483647;
-  const oauth = charge ? !!charge.emitido_via_oauth : ins.edicao_id === oauthTestEdition;
+  const oauth = charge ? !!charge.emitido_via_oauth : oauthTestEditions.has(ins.edicao_id);
   const connection = oauth && eligible && webhookKeys.length ? await pilotOAuthConnection() : null;
   const active = webhookKeys.length > 0 && (oauth ? !!connection : !!pilotTestToken) &&
     (!charge || charge.vendedor_id === pilotSellerId);
