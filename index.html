@@ -1890,6 +1890,7 @@ TELAS['org-mp']=async()=>{
       +(retorno?'<p role="status">'+(retorno==='conectada'?'Vendedor de teste conectado.':'Autorização do vendedor não concluída ('+esc(retorno)+').')+'</p>':'')
       +(estado.conectada?'<p>Vendedor de teste conectado · '+esc(estado.vendedor)+'</p>':'')
       +'<button class="btn sec" data-mp-fluxo="conectar">'+(estado.conectada?'Reconectar vendedor de teste':'Conectar vendedor de teste')+'</button>'
+      +(estado.pode_desconectar?'<button class="btn sec" data-mp-fluxo="desconectar">Desconectar de novos checkouts</button>':'')
       +'<p id="mp-config-resultado" role="status"></p></section>';
   }catch(error){return volta+'<p class="erro" role="status">'+esc(erroMsg(error))+'</p>'}
 };
@@ -3116,6 +3117,7 @@ document.addEventListener('click',async ev=>{
     const inscricao=d.mpFluxo.startsWith('inscricao-');
     const resultado=$(inscricao?'#mp-inscricao-resultado':'#mp-config-resultado');
     if(!resultado||(!inscricao&&!podeGerenciarMP()))return;
+    if(d.mpFluxo==='desconectar'&&!confirm('Desconectar de novos checkouts? As cobranças já abertas poderão ser conciliadas.'))return;
     b.disabled=true;resultado.textContent='';
     try{
       const campos=inscricao?{inscricao:d.id,pagamento:S.mpRetorno?.pagamento}:{};
@@ -3125,7 +3127,7 @@ document.addEventListener('click',async ev=>{
         if(url.origin!=='https://auth.mercadopago.com.br')throw new Error('Endereço de autorização inválido.');
         location.assign(url.href);return;
       }
-      if(data.aprovado){await renderMantendo();return}
+      if(data.desconectada||data.aprovado){await renderMantendo();return}
       if(data.checkout){
         const url=new URL(data.checkout);
         if(url.origin!=='https://www.mercadopago.com.br')throw new Error('Endereço de checkout inválido.');
