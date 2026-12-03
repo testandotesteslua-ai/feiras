@@ -40,8 +40,9 @@ const handlePayment = handle;
 await import("../supabase/functions/asaas-sandbox/index.ts");
 const handleAsaas = handle;
 
-test("OAuth da Feira A solicita credencial de teste no formato documentado", async (t) => {
-  for (const liveMode of [true, false]) {
+let oauthCiphertext;
+test("OAuth da Feira A valida a conta de teste e registra a origem da credencial", async (t) => {
+  for (const verifiedTestAccount of [false, true]) {
     let saved = false;
     t.mock.method(globalThis, "fetch", async (input, init) => {
       const url = new URL(input);
@@ -52,7 +53,8 @@ test("OAuth da Feira A solicita credencial de teste no formato documentado", asy
       if (url.pathname === "/rest/v1/mp_conexoes_teste") {
         if (init.method === "PATCH") {
           saved = true;
-          assert.match(JSON.parse(init.body).token_cifrado, /^orders:/);
+          oauthCiphertext = JSON.parse(init.body).token_cifrado;
+          assert.match(oauthCiphertext, /^checkout-oauth:/);
           return new Response(null, { status: 204 });
         }
         return Response.json([{ vendedor_id: seller }]);
@@ -60,17 +62,19 @@ test("OAuth da Feira A solicita credencial de teste no formato documentado", asy
       if (url.pathname === "/oauth/token") {
         assert.equal(JSON.parse(init.body).test_token, "true");
         return Response.json({
-          user_id: seller, live_mode: liveMode, access_token: "TEST-fixture", expires_in: 3600,
+          user_id: seller, live_mode: true, access_token: "APP_USR-oauth-fixture", expires_in: 3600,
         });
       }
-      if (url.pathname === "/users/me") return Response.json({ id: seller, tags: ["test_user"] });
+      if (url.pathname === "/users/me") return Response.json({
+        id: seller, tags: verifiedTestAccount ? ["test_user"] : [],
+      });
       throw new Error("Chamada inesperada: " + url.pathname);
     });
     const response = await handlePayment(new Request(edge + "?code=fixture&state=" + reference + inscription));
     assert.equal(response.status, 303);
     assert.equal(new URL(response.headers.get("location")).searchParams.get("mp-conexao"),
-      liveMode ? "ambiente" : "conectada");
-    assert.equal(saved, !liveMode);
+      verifiedTestAccount ? "conectada" : "ambiente");
+    assert.equal(saved, verifiedTestAccount);
     t.mock.restoreAll();
   }
 });
@@ -195,10 +199,10 @@ test("Asaas recusa operações e encerra notificações legadas sem consultar da
   assert.equal(fetch.mock.callCount(), 0);
 });
 
-test("somente a edição de homologação envia a preferência sem retorno ao app", async (t) => {
+test("novo checkout exige OAuth e usa a credencial da organizadora para emitir a preferência", async (t) => {
   const webhookEdition = "19c90905-8da5-43f9-99a3-c4b397da7118";
-  const pending = { ...charge, preferencia_id: null };
-  for (const edition of [webhookEdition, inscription]) {
+  const pending = { ...charge, preferencia_id: null, emitido_via_oauth: true };
+  for (const [edition, connected] of [[webhookEdition, true], [inscription, true], [inscription, false]]) {
     let outbound;
     t.mock.method(globalThis, "fetch", async (input, init) => {
       const url = new URL(input);
@@ -210,13 +214,22 @@ test("somente a edição de homologação envia a preferência sem retorno ao ap
       }
       if (url.pathname === "/rest/v1/organizacoes") return Response.json([{ id: organization }]);
       if (url.pathname === "/rest/v1/mp_inscricoes_checkout_teste") return Response.json([]);
+      if (url.pathname === "/rest/v1/mp_conexoes_teste") return Response.json([{
+        vendedor_id: seller, expira_em: new Date(Date.now() + 3600000).toISOString(),
+        token_cifrado: connected ? oauthCiphertext : "orders:legacy",
+      }]);
       if (url.pathname === "/rest/v1/mp_checkout_inscricoes") {
-        if (init.method === "POST") return Response.json([pending]);
+        if (init.method === "POST") {
+          assert.equal(connected, true);
+          assert.equal(JSON.parse(init.body).emitido_via_oauth, true);
+          return Response.json([pending]);
+        }
         if (init.method === "PATCH") return new Response(null, { status: 204 });
         return Response.json([]);
       }
       if (url.pathname === "/users/me") return Response.json({ id: seller, tags: ["test_user"] });
       if (url.pathname === "/checkout/preferences" && init.method === "POST") {
+        assert.equal(init.headers.Authorization, "Bearer APP_USR-oauth-fixture");
         outbound = JSON.parse(init.body);
         return Response.json(preference);
       }
@@ -227,7 +240,16 @@ test("somente a edição de homologação envia a preferência sem retorno ao ap
       body: JSON.stringify({ acao: "inscricao-checkout", inscricao: inscription }),
     }));
     assert.equal(response.status, 200);
-    assert.equal((await response.json()).checkout, checkout);
+    const body = await response.json();
+    assert.equal(body.disponivel, connected);
+    assert.equal(body.checkout, connected ? checkout : undefined);
+    if (!connected) {
+      assert.equal(outbound, undefined);
+      t.mock.restoreAll();
+      continue;
+    }
+    assert.deepEqual(outbound.metadata, { colanessa_teste_oauth: true });
+    assert.equal(new URL(outbound.notification_url).searchParams.get("oauth"), "1");
     assert.equal(new URL(outbound.notification_url).searchParams.get("ref"), reference);
     if (edition === webhookEdition) {
       assert.equal("back_urls" in outbound, false);
@@ -238,4 +260,25 @@ test("somente a edição de homologação envia a preferência sem retorno ao ap
     }
     t.mock.restoreAll();
   }
+});
+
+
+test("webhook de preferência OAuth consulta o pagamento com a credencial da organizadora", async (t) => {
+  const localCharge = { ...charge, emitido_via_oauth: true };
+  const { request, actions, fetchMock } = webhook({ localCharge });
+  const url = new URL(request.url);
+  url.searchParams.set("oauth", "1");
+  t.mock.method(globalThis, "fetch", async (input, init) => {
+    const path = new URL(input).pathname;
+    if (path === "/rest/v1/mp_conexoes_teste") return Response.json([{
+      vendedor_id: seller, expira_em: new Date(Date.now() + 3600000).toISOString(),
+      token_cifrado: oauthCiphertext,
+    }]);
+    if (path === "/users/me" || path.startsWith("/v1/payments/") || path.startsWith("/checkout/preferences/")) {
+      assert.equal(init.headers.Authorization, "Bearer APP_USR-oauth-fixture");
+    }
+    return fetchMock(input, init);
+  });
+  assert.equal((await handlePayment(new Request(url, request))).status, 200);
+  assert.equal(actions.length, 1);
 });
