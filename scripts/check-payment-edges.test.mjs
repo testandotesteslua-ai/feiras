@@ -199,10 +199,13 @@ test("Asaas recusa operações e encerra notificações legadas sem consultar da
   assert.equal(fetch.mock.callCount(), 0);
 });
 
-test("novo checkout exige OAuth e usa a credencial da organizadora para emitir a preferência", async (t) => {
+test("somente a edição OAuth exige o vínculo da organizadora para emitir novas preferências", async (t) => {
   const webhookEdition = "19c90905-8da5-43f9-99a3-c4b397da7118";
-  const pending = { ...charge, preferencia_id: null, emitido_via_oauth: true };
-  for (const [edition, connected] of [[webhookEdition, true], [inscription, true], [inscription, false]]) {
+  const oauthEdition = "6a93aeac-57dd-4605-af48-76b86eea4ea9";
+  for (const [edition, connected] of [[webhookEdition, false], [inscription, false], [oauthEdition, true], [oauthEdition, false]]) {
+    const oauth = edition === oauthEdition;
+    const available = !oauth || connected;
+    const pending = { ...charge, preferencia_id: null, emitido_via_oauth: oauth };
     let outbound;
     t.mock.method(globalThis, "fetch", async (input, init) => {
       const url = new URL(input);
@@ -214,14 +217,17 @@ test("novo checkout exige OAuth e usa a credencial da organizadora para emitir a
       }
       if (url.pathname === "/rest/v1/organizacoes") return Response.json([{ id: organization }]);
       if (url.pathname === "/rest/v1/mp_inscricoes_checkout_teste") return Response.json([]);
-      if (url.pathname === "/rest/v1/mp_conexoes_teste") return Response.json([{
-        vendedor_id: seller, expira_em: new Date(Date.now() + 3600000).toISOString(),
-        token_cifrado: connected ? oauthCiphertext : "orders:legacy",
-      }]);
+      if (url.pathname === "/rest/v1/mp_conexoes_teste") {
+        assert.equal(oauth, true);
+        return Response.json([{
+          vendedor_id: seller, expira_em: new Date(Date.now() + 3600000).toISOString(),
+          token_cifrado: connected ? oauthCiphertext : "orders:legacy",
+        }]);
+      }
       if (url.pathname === "/rest/v1/mp_checkout_inscricoes") {
         if (init.method === "POST") {
-          assert.equal(connected, true);
-          assert.equal(JSON.parse(init.body).emitido_via_oauth, true);
+          assert.equal(available, true);
+          assert.equal(JSON.parse(init.body).emitido_via_oauth, oauth);
           return Response.json([pending]);
         }
         if (init.method === "PATCH") return new Response(null, { status: 204 });
@@ -229,7 +235,7 @@ test("novo checkout exige OAuth e usa a credencial da organizadora para emitir a
       }
       if (url.pathname === "/users/me") return Response.json({ id: seller, tags: ["test_user"] });
       if (url.pathname === "/checkout/preferences" && init.method === "POST") {
-        assert.equal(init.headers.Authorization, "Bearer APP_USR-oauth-fixture");
+        assert.equal(init.headers.Authorization, oauth ? "Bearer APP_USR-oauth-fixture" : "Bearer TEST-fixture");
         outbound = JSON.parse(init.body);
         return Response.json(preference);
       }
@@ -241,15 +247,15 @@ test("novo checkout exige OAuth e usa a credencial da organizadora para emitir a
     }));
     assert.equal(response.status, 200);
     const body = await response.json();
-    assert.equal(body.disponivel, connected);
-    assert.equal(body.checkout, connected ? checkout : undefined);
-    if (!connected) {
+    assert.equal(body.disponivel, available);
+    assert.equal(body.checkout, available ? checkout : undefined);
+    if (!available) {
       assert.equal(outbound, undefined);
       t.mock.restoreAll();
       continue;
     }
-    assert.deepEqual(outbound.metadata, { colanessa_teste_oauth: true });
-    assert.equal(new URL(outbound.notification_url).searchParams.get("oauth"), "1");
+    assert.deepEqual(outbound.metadata, oauth ? { colanessa_teste_oauth: true } : { colanessa_teste_direto: true });
+    assert.equal(new URL(outbound.notification_url).searchParams.get("oauth"), oauth ? "1" : null);
     assert.equal(new URL(outbound.notification_url).searchParams.get("ref"), reference);
     if (edition === webhookEdition) {
       assert.equal("back_urls" in outbound, false);
