@@ -135,3 +135,12 @@ O catálogo do banco confirmou RLS habilitada em organizações, membros, ediç�
 Às 21h58 de Brasília, a rota `/mercado-pago-oauth-retorno/pagamentos` aceitou uma notificação espontânea do Checkout Pro com HTTP 200. A referência da preferência e o identificador do pagamento nos logs corresponderam ao registro de conciliação de R$ 10,00 no Supabase. A consulta anterior ao retorno da expositora ao Cola Nessa encontrou a inscrição paga e sem vaga atribuída. Depois da escolha pela expositora, a vaga 8 apareceu vinculada à inscrição e ocupada no mapa, com uma única ocupação na edição.
 
 O piloto usou a credencial direta do vendedor de teste. Esta execução valida assinatura e entrega espontânea, conciliação, liberação do mapa e gravação da vaga no cenário aprovado. A emissão usando credencial OAuth do organizador, a renovação, a desconexão e os demais cenários no provedor continuam pendentes.
+
+## Emissão por OAuth em 3 de dezembro de 2026
+
+O piloto com a credencial direta encerrou a validação do webhook espontâneo, da confirmação da inscrição e da escolha da vaga 8. Esta rodada segue pela emissão de uma nova preferência com a autorização da organizadora.
+
+- A função usa o OAuth para novas preferências da Feira A. Confere o identificador do vendedor dedicado e a marca `test_user` em `/users/me` ao conectar e ao usar a credencial. A conta de teste do Checkout Pro pode usar um token com prefixo `APP_USR`. [Contas de teste do Mercado Pago](https://www.mercadopago.com.br/developers/pt/docs/checkout-pro-preferences/test-accounts)
+- A migração `20261203010840_registrar_origem_oauth_checkout_inscricoes` foi aplicada ao Supabase oficial. As seis cobranças existentes permaneceram identificadas como legadas. O papel autenticado não pode gravar a origem.
+- Nove testes locais passaram com serviços simulados, incluindo emissão com a credencial OAuth, bloqueio da emissão sem o novo vínculo e consulta OAuth no webhook assinado.
+- A emissão no provedor depende de um novo consentimento da conta vendedora de teste da Feira A. A conexão anterior está no formato legado. Após o consentimento, a verificação deve usar uma inscrição de homologação ainda sem preferência e conferir a origem OAuth, o vendedor, o valor e a comissão antes de qualquer pagamento de teste.
