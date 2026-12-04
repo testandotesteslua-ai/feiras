@@ -92,6 +92,9 @@ async function checkout(req: Request, origin: string) {
       || typeof requisicao !== "string" || !UUID.test(requisicao)
       || typeof codigo !== "string" || !/^[a-z0-9]{1,30}$/.test(codigo)
       || !["pix", "cartao"].includes(meio) || !Number.isSafeInteger(valorEsperado) || valorEsperado <= 0) throw new ErroHttp(400, "Pedido inválido");
+  env("CN_MP_TOKEN_TESTE");
+  env("CN_MP_VENDEDOR_TESTE");
+  env("CN_MP_WEBHOOK_TESTE");
   const pedido = await rpc("cn_comercial_novo_pedido", {
     p_org: organizacao, p_codigo: codigo, p_meio: meio, p_requisicao: requisicao,
     p_valor_esperado: valorEsperado, p_edicoes: edicoes ?? null, p_capacidade: capacidade ?? null,
@@ -121,7 +124,10 @@ async function checkout(req: Request, origin: string) {
     expiration_date_to: new Date(iniciar.expira_em).toISOString(),
     date_of_expiration: new Date(iniciar.expira_em).toISOString(),
   }, pedido.id);
-  if (String(preferencia.collector_id) !== vendedor || typeof preferencia.sandbox_init_point !== "string") {
+  const item = Array.isArray(preferencia.items) && preferencia.items.length === 1 ? preferencia.items[0] : null;
+  if (String(preferencia.collector_id) !== vendedor || typeof preferencia.sandbox_init_point !== "string" ||
+      preferencia.external_reference !== REFERENCE + pedido.id || item?.quantity !== 1 ||
+      item.currency_id !== "BRL" || item.unit_price !== iniciar.valor_centavos / 100) {
     throw new ErroHttp(502, "Checkout de teste não verificado");
   }
   const url = new URL(preferencia.sandbox_init_point);
