@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="color-scheme" content="light">
 <meta name="theme-color" content="#10083D">
-<meta name="app-versao" content="202611281039">
+<meta name="app-versao" content="202612041430">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Colanessa · expositores e eventos</title>
 <link rel="icon" type="image/svg+xml" href="colanessa-icon.svg?v=20261124-official"><link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon-2026.png?v=20261124-cn"><link rel="manifest" href="manifest.webmanifest"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="Colanessa"><meta name="application-name" content="Colanessa">
@@ -1404,6 +1404,11 @@ async function carregarUsuario(){
     history.replaceState(null,'',location.pathname+(qs.size?'?'+qs:'')+location.hash);
     S.tela='org-mp';
   }
+  if(qs.get('comercial')==='1'&&S.papel==='organizadora'){
+    S.tela='org-planos';
+    qs.delete('comercial');
+    history.replaceState(null,'',location.pathname+(qs.size?'?'+qs:'')+location.hash);
+  }
   render();
 }
 async function escolherModo(){let modo='',oid='';try{modo=localStorage.getItem(chaveU('pf-modo'))||'';oid=localStorage.getItem(chaveU('pf-org'))||''}catch{}
@@ -1874,6 +1879,61 @@ async function mercadoPagoTeste(acao,campos={}){
 }
 
 const mpReais=centavos=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(centavos/100);
+const pedidosComerciais=new Map();
+async function comprarOfertaTeste(organizacao,codigo,meio,valorEsperado){
+  const chave=JSON.stringify([organizacao,codigo,meio,valorEsperado]);
+  if(!pedidosComerciais.has(chave))pedidosComerciais.set(chave,crypto.randomUUID());
+  const {data,error}=await sb.functions.invoke('comercial-mercado-pago-teste',{
+    body:{organizacao,codigo,meio,valorEsperado,requisicao:pedidosComerciais.get(chave)}
+  });
+  if(error){
+    const detalhe=await error.context?.json?.().catch(()=>null);
+    throw new Error(detalhe?.erro||'O checkout de teste está indisponível.');
+  }
+  const url=URL.canParse(data?.url)?new URL(data.url):null;
+  if(!url||!['https://sandbox.mercadopago.com','https://sandbox.mercadopago.com.br'].includes(url.origin)||url.username||url.password){
+    throw new Error('O Mercado Pago não retornou um endereço de teste válido.');
+  }
+  return url.href;
+}
+
+TELAS['org-planos']=async()=>{
+  const topo='<button class="mini" data-go="org-config">← Dados do evento</button><h1>Planos e créditos</h1>';
+  if(S.papel!=='organizadora'||!S.org)return topo+'<p>Abra esta tela no perfil organizador.</p>';
+  const org=S.org.id;
+  const acesso=await sb.rpc('cn_comercial_acesso');
+  if(acesso.error)throw acesso.error;
+  if(!acesso.data?.organizacoes?.some(item=>item.id===org)){
+    return topo+'<p>Os planos ainda não estão disponíveis para esta organização.</p>';
+  }
+  const [catalogo,gestao]=await Promise.all([
+    sb.rpc('cn_comercial_catalogo'),sb.rpc('cn_comercial_gestao',{p_org:org})
+  ]);
+  if(catalogo.error||gestao.error)throw catalogo.error||gestao.error;
+  const {compras_teste,saldos,assinatura,pedidos}=gestao.data;
+  const ofertas=catalogo.data?.ofertas||[];
+  const nomeTipo={edicao:'Edições',expositor:'Expositores'};
+  const estados={aberto:'Aguardando confirmação',pago:'Pago',revisao:'Em revisão'};
+  return topo+`<p class="sub">Ambiente de teste · ${esc(S.org.nome)}</p>
+    <section class="painel"><h2>Créditos disponíveis</h2>
+      ${(saldos||[]).map(s=>`<div class="kv"><span>${esc(nomeTipo[s.tipo]||s.tipo)}</span><b>${esc(s.livre)}</b></div>`).join('')||'<p class="sub">Sem créditos disponíveis.</p>'}
+      ${assinatura?.plano?`<p>Plano atual: ${esc(ofertas.find(o=>o.codigo===assinatura.plano)?.nome||assinatura.plano)}</p>`:''}
+    </section>
+    <h2>Opções de contratação</h2>
+    ${compras_teste?'':'<p class="sub">Esta organização pode consultar o catálogo. As compras de teste ainda estão desabilitadas.</p>'}
+    ${compras_teste?'<label for="cn-comercial-meio">Forma de pagamento de teste</label><select id="cn-comercial-meio"><option value="cartao">Cartão de teste</option><option value="pix">Pix de teste</option></select><p id="cn-comercial-compra-status" class="sub" role="status"></p>':''}
+    ${ofertas.map(o=>`<section class="painel">
+      <b>${esc(o.nome)}</b>
+      <p class="sub">${o.edicoes?esc(o.edicoes)+(o.edicoes===1?' edição':' edições'):''}${o.edicoes&&o.capacidade?' · ':''}${o.capacidade?esc(o.capacidade)+' expositores':''}</p>
+      <p><strong>${o.modalidade==='experimental'?'Grátis':mpReais(o.lancamento_centavos)}</strong>${o.modalidade==='mensal'?' por mês':''}</p>
+      ${compras_teste&&o.modalidade!=='experimental'?`<button class="btn sec" data-cn-comprar="${esc(o.codigo)}" data-cn-valor="${esc(o.lancamento_centavos)}" data-cn-org="${esc(org)}">Abrir checkout de teste</button>`:''}
+    </section>`).join('')}
+    <section class="painel"><h2>Histórico de pedidos</h2>
+      ${(pedidos||[]).map(p=>`<div class="kv"><span>${esc(p.nome)} · ${esc(estados[p.estado]||p.estado)}</span><b>${mpReais(p.valor_centavos)}</b></div>`).join('')||'<p class="sub">Nenhum pedido.</p>'}
+      <button class="mini" data-go="org-planos">Atualizar pedidos</button>
+    </section>`;
+};
+
 const mpSituacao={
   pendente:'Pagamento aguardando aprovação no Mercado Pago.',
   recusado:'Pagamento recusado. Você pode tentar novamente no mesmo checkout.',
@@ -1938,6 +1998,7 @@ TELAS['org-config']=async()=>{const o=S.org;if(!o)return TELAS.conta();if(!podeG
   return `<button class="mini" data-go="conta" style="border:0;background:none">← Conta</button><h1>Dados do evento</h1><p class="sub">O que aparece pros expositores. <button class="mini" data-divulga="" style="min-height:36px;margin-left:4px">🔗 Link do evento</button></p><div class="painel">
   ${podeGerenciarEquipe()?'<button class="btn sec" data-go="org-equipe" style="margin-bottom:14px">Equipe · gerenciar colaboradores</button>':''}
   ${podeGerenciarMP()?'<button class="btn sec" data-go="org-mp" style="margin-bottom:14px">Mercado Pago · teste</button>':''}
+  ${podeGerenciarMP()?'<button class="btn sec" data-go="org-planos" style="margin-bottom:14px">Planos e créditos</button>':''}
   <label style="margin-top:0">Logo</label><div class="logo-up"><span id="cfg-logo-prev">${c.logo_url?`<img class="logo" src="${esc(c.logo_url)}" alt="Logo" width="84" height="84" style="width:84px;height:84px">`:`<span class="logo-vazio">${berg(40,null)}</span>`}</span><div style="flex:1"><label class="btn sec" for="cfg-logo" style="font-weight:700">${c.logo_url?'Trocar logo':'Escolher logo'}</label><input id="cfg-logo" type="file" accept="image/png,image/jpeg,image/webp" hidden></div></div>
   <label for="cfg-nome">Nome do evento</label><input id="cfg-nome" value="${esc(o.nome)}" maxlength="80">
   <label for="cfg-tipo">Tipo de evento</label><select id="cfg-tipo">${tipoOpcoes(o.tipo||'feira')}</select><p class="sub" style="margin:4px 0 0;font-size:12px">Os expositores filtram os eventos por tipo. Cada edição pode trocar.</p>
@@ -3075,6 +3136,19 @@ document.addEventListener('click',async ev=>{
   if(d.cnStep){const f=S.cnFluxo||(S.cnFluxo={});if(d.cnStep==='categoria'&&Object.hasOwn(cnCategorias,d.cnVal)){S.cnFluxo={categoria:d.cnVal}}else if(d.cnStep==='edicao'&&f.categoria==='evento'&&(d.cnVal==='sem'||(S.cnEdicoes||[]).some(e=>e.edicao_id===d.cnVal))){f.edicao=d.cnVal;delete f.assunto}else if(d.cnStep==='assunto'&&(cnAssuntos[f.categoria]||[]).includes(d.cnVal)){f.assunto=d.cnVal}$('#cn-fluxo').innerHTML=cnFluxo();return}
   if(d.cnVoltar){const f=S.cnFluxo||{};if(d.cnVoltar==='categoria')S.cnFluxo={};else if(d.cnVoltar==='edicao'){delete f.edicao;delete f.assunto}else if(d.cnVoltar==='assunto')delete f.assunto;$('#cn-fluxo').innerHTML=cnFluxo();return}
   if(b.id==='cn-enviar'){const f=S.cnFluxo||{},categoria=f.categoria,assunto=f.assunto;if(!(cnAssuntos[categoria]||[]).includes(assunto)||(categoria==='evento'&&!f.edicao)){toast('Selecione o assunto');return}const tipo=categoria==='denuncia'?'denuncia':'suporte',descricao=$('#cn-descricao').value.trim()||'Atendimento iniciado pelo menu de assuntos.';if(descricao.length<5){toast('Acrescente um pouco mais de detalhe ou deixe em branco');return}b.disabled=true;try{const {data,error}=await sb.from('cn_chamados').insert({tipo,assunto,descricao,categoria,perfil_origem:S.papel==='organizadora'?'organizadora':'expositor',organizacao_origem_id:S.papel==='organizadora'?S.org?.id:null,edicao_id:categoria==='evento'&&f.edicao!=='sem'?f.edicao:null}).select('id').single();if(error)throw error;S.cnFluxo={};S.cnChat=data.id;S.cnChatAdmin=false;toast('Atendimento iniciado');go('cn-chat')}catch(e){toast(erroMsg(e))}finally{b.disabled=false}return}
+  if(d.cnComprar){
+    if(S.tela!=='org-planos'||S.org?.id!==d.cnOrg)return;
+    const botoes=[...document.querySelectorAll('[data-cn-comprar]')];
+    const status=$('#cn-comercial-compra-status');
+    botoes.forEach(botao=>botao.disabled=true);
+    status.textContent='Preparando o checkout de teste…';
+    try{
+      const url=await comprarOfertaTeste(d.cnOrg,d.cnComprar,$('#cn-comercial-meio').value,Number(d.cnValor));
+      if(S.tela==='org-planos'&&S.org?.id===d.cnOrg)location.assign(url);
+    }catch(e){status.textContent=erroMsg(e)}
+    finally{botoes.forEach(botao=>botao.disabled=false)}
+    return;
+  }
   if(d.go){if(d.go==='proposta')location.hash='proposta';go(d.go);return}
   if(d.locsug!==undefined){const x=locRes[+d.locsug];if(x){$('#e-local').value=x.nome;$('#e-end').value=x.end;atualizaConferir()}const sg=$('#loc-sug');sg.hidden=true;$('#e-local').setAttribute('aria-expanded','false');return}
   if(d.olho){const inp=document.getElementById(d.olho);const ver=inp.type==='password';inp.type=ver?'text':'password';b.setAttribute('aria-pressed',ver);b.setAttribute('aria-label',ver?'Esconder senha':'Mostrar senha');b.style.color=ver?'var(--verde)':'';return}
