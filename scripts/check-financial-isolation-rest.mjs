@@ -195,6 +195,11 @@ try{
   const parametros={p_org:a,p_user:uid('financeiro'),p_editar:true,p_limpar:false,p_financas:true};
   assert.ok((await rpc('equipe','cn_salvar_permissoes_equipe',parametros)).status>=400);
   assert.ok((await rpc('dona-b','cn_salvar_permissoes_equipe',parametros)).status>=400);
+  assert.equal((await rpc('dona-a','cn_salvar_permissoes_equipe',{...parametros,p_editar:false})).status,204);
+  assert.equal((await fin('financeiro')).data.length,1);
+  assert.equal((await rpc('financeiro','cancelar_edicao',{
+    p_edicao:ea,p_motivo:'fixture',p_prazo:null,p_credito:null
+  })).data.code,'42501');
   assert.equal((await rpc('dona-a','cn_salvar_permissoes_equipe',parametros)).status,204);
   const delegado=(await fin('financeiro')).data;
   assert.deepEqual(delegado.map(x=>x.id),[ia]);

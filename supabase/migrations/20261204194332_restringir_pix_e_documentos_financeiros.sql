@@ -198,7 +198,10 @@ CREATE OR REPLACE FUNCTION public.cancelar_edicao(p_edicao uuid, p_motivo text, 
 AS $function$
 declare r record; n int := 0; v_pct numeric := coalesce(p_pct,100); m uuid;
 begin
-  if not public.cn_financeiro_pode(public.org_da_edicao(p_edicao)) then raise exception 'Sem permissão'; end if;
+  if not (public.cn_financeiro_pode(public.org_da_edicao(p_edicao))
+    and public.equipe_pode(public.org_da_edicao(p_edicao),'editar_dados')) then
+    raise exception 'Acesso financeiro e edição da organização são necessários' using errcode = '42501';
+  end if;
   if p_modo not in ('escolha','reembolso','credito','nada') then raise exception 'Modo de cancelamento inválido'; end if;
   if v_pct < 0 or v_pct > 100 then raise exception 'O percentual tem que ser entre 0 e 100'; end if;
   if p_modo = 'nada' then v_pct := 0; end if;
@@ -229,7 +232,10 @@ CREATE OR REPLACE FUNCTION public.desfazer_cancelamento(p_edicao uuid)
  SET search_path TO ''
 AS $function$
 begin
-  if not public.cn_financeiro_pode(public.org_da_edicao(p_edicao)) then raise exception 'Sem permissão'; end if;
+  if not (public.cn_financeiro_pode(public.org_da_edicao(p_edicao))
+    and public.equipe_pode(public.org_da_edicao(p_edicao),'editar_dados')) then
+    raise exception 'Acesso financeiro e edição da organização são necessários' using errcode = '42501';
+  end if;
   if exists (select 1 from public.inscricoes where edicao_id = p_edicao and (reembolsado_em is not null or credito_destino is not null)) then
     raise exception 'Já tem reembolso feito ou crédito usado. Não dá pra desfazer';
   end if;
@@ -325,8 +331,10 @@ AS $function$
 declare r public.pre_inscricoes;
 begin
  select * into r from public.pre_inscricoes where id=p_pre for update;
- if auth.uid() is null or r.id is null or not coalesce(public.is_membro(public.org_da_edicao(r.edicao_id)),false) then raise exception 'Só a organização pode vincular'; end if;
- if (r.pago or r.pago_sinal or r.valor_pago is not null or r.comprovante_path is not null)
+ if auth.uid() is null or r.id is null or not public.equipe_pode(public.org_da_edicao(r.edicao_id),'editar_dados') then
+   raise exception 'A permissão para editar dados é necessária para vincular' using errcode = '42501';
+ end if;
+ if (r.pago or r.pago_sinal or coalesce(r.valor_pago,0) > 0 or r.comprovante_path is not null)
    and not public.cn_financeiro_pode(public.org_da_edicao(r.edicao_id)) then
    raise exception 'Acesso financeiro restrito' using errcode = '42501';
  end if;
