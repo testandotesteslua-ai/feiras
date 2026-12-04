@@ -1,5 +1,7 @@
 # Cola Nessa · Auditoria de segurança · 04/12/2026
 
+O [complemento de privacidade financeira](validacao-privacidade-financeira.md) documenta as duas migrations preparadas após esta auditoria e o teste com sessões autenticadas no ambiente descartável. As pendências de produção continuam sujeitas à coordenação antes da aplicação.
+
 Revisão do frontend publicado no repositório, das dez Edge Functions versionadas e das fronteiras com armazenamento, autenticação, RLS e RPCs comerciais. Base Git `f0a6592` do PR #14. A revisão do catálogo do Supabase foi somente leitura, sem selecionar valores de Pix, CPF, credenciais ou comprovantes. Nenhuma alteração foi aplicada ou implantada no Supabase. A auditoria paralela informou 54 tabelas com RLS, 26 sem políticas, 8 funções privilegiadas executáveis por visitantes e 74 por usuários autenticados, além da proteção de senhas vazadas desativada. A falta de políticas em tabelas internas é esperada quando os clientes não devem acessá-las diretamente. A migração desta etapa aguarda coordenação com a auditoria paralela.
 
 ## Achados e correções

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="color-scheme" content="light">
 <meta name="theme-color" content="#10083D">
-<meta name="app-versao" content="202612041500">
+<meta name="app-versao" content="202612041650">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Colanessa · expositores e eventos</title>
@@ -1367,12 +1367,49 @@ let temaAtual=null;function aplicarTema(o){const c=coresDe(o),chave=c?JSON.strin
 function temaDaTela(){if(telaAdmin())return aplicarTema(null);if(S.tela==='feira-pub')return aplicarTema(S.pubOrg||null);if(S.papel==='organizadora'&&S.org)return aplicarTema(S.org);if(['edicao','mapa','montagem'].includes(S.tela)&&S.edicao?.organizacoes)return aplicarTema(S.edicao.organizacoes);aplicarTema(null)}
 const nomeEd=e=>e?.titulo||e?.organizacoes?.nome||S.org?.nome||'Edição';
 const ORGCOLS='id,nome,slug,cor_primaria,cor_destaque,logo_url,status,vaga_menor,vaga_maior,vaga_fundo,cidade,tipo,categorias';
+const EDICAO_COLUNAS='id,organizacao_id,titulo,data,data_fim,data_montagem,local,endereco,capa_url,mapa_id,horario_montagem,horario_feira,horario_desmontagem,preco_2m,preco_3m,preco_unico,preco_dia,valor_estacionamento,video_estacionamento_url,regras,link_fotos,whatsapp_organizacao,link_pagamento,permite_sinal,vencimento_restante,inscricoes_abertas,abre_inscricoes_em,aviso_abertura_enviado,prazo_escolha_vaga,total_espacos,max_3m,permite_dia_unico,dia_unico_liberado,vagas_dia_unico,mesas_total,cadeiras_total,roleta,roleta_limite,criado_em,obs_estacionamento,edital_url,edital_nome,externa,cancelada_em,motivo_cancelamento,cancel_prazo,credito_edicao_id,sem_mapa,premio_nome,cidade,tipo,perguntas,gratuita,cancel_modo,cancel_pct,exigir_identificacao_montagem,acao_descricao';
+const INSCRICAO_COLUNAS='id,edicao_id,marca_id,dono,tamanho,status,produtos,estrutura,dia_unico,ciente_curadoria,monta_no_dia,isento,pago,pago_sinal,ordem_pagamento,comprovante_novo,vaga_id,roleta,roleta_itens,criado_em,dias_combinados,monta_respondido,divide_com,gazebo,cancel_escolha,cancel_escolhido_em,reembolsado_em,credito_destino,categoria,respostas';
+const PRE_INSCRICAO_COLUNAS='id,edicao_id,nome,segmento_txt,tamanho,dia_unico,pago,pago_sinal,ordem_pagamento,inscricao_id,criado_em';
+
+async function acessoFinanceiro(org=S.org?.id){
+  if(!org||!S.sessao)return false;
+  const {data,error}=await sb.rpc('cn_financeiro_pode',{p_org:org});
+  if(error)throw error;
+  return data===true;
+}
+async function chavePixAutorizada(edicao){
+  if(!edicao||!S.sessao)return null;
+  const {data,error}=await sb.rpc('cn_pix_edicao',{p_edicao:edicao});
+  if(error)throw error;
+  return data;
+}
+async function juntarFinanceiro(rows,rpc='cn_financeiro_inscricoes'){
+  const lista=rows||[];
+  const ids=[...new Set(lista.map(x=>x.id))];
+  const privados=new Map();
+  for(let i=0;i<ids.length;i+=200){
+    const {data,error}=await sb.rpc(rpc,{p_ids:ids.slice(i,i+200)});
+    if(error)throw error;
+    for(const {id,dados} of data||[])privados.set(id,dados);
+  }
+  return lista.map(x=>privados.has(x.id)?{...x,...privados.get(x.id)}:x);
+}
+async function financeiroDaInscricao(id){
+  const [dados]=await juntarFinanceiro([{id}]);
+  return dados;
+}
+function limparDadosDaConta(){
+  for(const chave of ['finDados','dvL','dvEu','dvEd','contasUsadas','ins','edForm',
+    'listaL','listaLinhas','montadores','avisoAprov','avisoMont','avisoMontaDia','avisoRest','avisoVaga']){
+    delete S[chave];
+  }
+}
 const EDICAO_CARD='id,titulo,data,data_fim,local,cidade,capa_url,tipo,gratuita,externa,edital_url,cancelada_em,inscricoes_abertas,abre_inscricoes_em';
 
 async function iniciar(){
   if(LINK.erro){try{history.replaceState(null,'',location.pathname)}catch{}}
   const {data}=await sb.auth.getSession();S.sessao=data.session;
-  sb.auth.onAuthStateChange((ev,s)=>{const antes=S.sessao?.user?.id||null;S.sessao=s;if(ev==='PASSWORD_RECOVERY'){S.tela='novasenha';setTimeout(render,0);return}if((s?.user?.id||null)!==antes){fechaPerfis();setTimeout(carregarUsuario,0)}});
+  sb.auth.onAuthStateChange((ev,s)=>{const antes=S.sessao?.user?.id||null;S.sessao=s;if(ev==='PASSWORD_RECOVERY'){S.tela='novasenha';setTimeout(render,0);return}if((s?.user?.id||null)!==antes){limparDadosDaConta();fechaPerfis();setTimeout(carregarUsuario,0)}});
   const r=await sb.from('segmentos').select('*').order('ordem');S.segs=r.data||[];
   await carregarUsuario();
 }
@@ -1396,14 +1433,14 @@ async function carregarUsuario(){
   S.admin=!!p.data?.eh_admin;S.expositorAtivo=p.data?.expositor_ativo!==false;S.marca=m.data;S.orgs=og.data||[];S.pushOk=!!vp.data;S.pushRegistered=false;
   await escolherModo();
   S.tela=S.papel==='organizadora'?'org-edicoes':'inicio';
-  if(S.alvo){if(S.papel!=='organizadora'&&S.alvo.e){if(!S.marca){S.tela='marca';setTimeout(()=>toast('Antes, cadastre sua marca. Depois o app volta pro evento.'),600)}else{const {data:edL}=await sb.from('edicoes').select(`*,organizacoes(${ORGCOLS}),edicao_colabs(status,organizacoes(${ORGCOLS}))`).eq('id',S.alvo.e).maybeSingle();limpaAlvo();if(edL){S.edicao=edL;S.tela='edicao'}}}else S.tela='feira-pub'}
+  if(S.alvo){if(S.papel!=='organizadora'&&S.alvo.e){if(!S.marca){S.tela='marca';setTimeout(()=>toast('Antes, cadastre sua marca. Depois o app volta pro evento.'),600)}else{const {data:edL}=await sb.from('edicoes').select(`${EDICAO_COLUNAS},organizacoes(${ORGCOLS}),edicao_colabs(status,organizacoes(${ORGCOLS}))`).eq('id',S.alvo.e).maybeSingle();limpaAlvo();if(edL){S.edicao=edL;S.tela='edicao'}}}else S.tela='feira-pub'}
   const qs=new URLSearchParams(location.search),ab=qs.get('abrir'),abId=qs.get('id');
   if(S.papel!=='organizadora'){if(S.pushOk&&pushSuporta()&&Notification.permission==='granted')await assinaPush(false).catch(()=>false);
     if(ab==='ed'&&abId){
       const pagamento=qs.get('payment_id')||qs.get('collection_id')||'';
       const retorno=qs.get('mp-inscricao')==='1';
       try{history.replaceState(null,'',location.pathname)}catch{}
-      const {data:edA}=await sb.from('edicoes').select('*').eq('id',abId).maybeSingle();
+      const {data:edA}=await sb.from('edicoes').select(EDICAO_COLUNAS).eq('id',abId).maybeSingle();
       if(edA&&S.marca){
         S.edicao=edA;S.tela='edicao';
         if(retorno)S.mpRetorno={edicao:edA.id,pagamento:/^\d{1,30}$/.test(pagamento)?pagamento:null,tentativas:4};
@@ -1426,7 +1463,7 @@ async function carregarUsuario(){
 async function escolherModo(){let modo='',oid='';try{modo=localStorage.getItem(chaveU('pf-modo'))||'';oid=localStorage.getItem(chaveU('pf-org'))||''}catch{}
   if(S.orgs.length&&(modo!=='expositor'||S.expositorAtivo===false)){const o=S.orgs.find(x=>x.id===oid)||S.orgs[0];const {data,error}=await sb.from('organizacoes').select('*').eq('id',o.id).maybeSingle();if(error)toast(erroMsg(error));S.org=data?{...data,papel:o.papel}:{...o}}else S.org=null;
   S.papel=S.org?'organizadora':'expositor'}
-async function trocarModo(modo,orgId){try{localStorage.setItem(chaveU('pf-modo'),modo);if(orgId)localStorage.setItem(chaveU('pf-org'),orgId)}catch{}
+async function trocarModo(modo,orgId){limparDadosDaConta();try{localStorage.setItem(chaveU('pf-modo'),modo);if(orgId)localStorage.setItem(chaveU('pf-org'),orgId)}catch{}
   if(S.canalComp){sb.removeChannel(S.canalComp);S.canalComp=null}S.edicoes=null;S.orgEdicao=null;S.mapaSel=null;S.mapaEdSel=null;S.fbEd=null;S.compNovos=0;S.insNovas=0;S.novasEd={};
   const {data:og}=await sb.rpc('minhas_organizacoes');S.orgs=og||[];await escolherModo();
   if(S.papel==='organizadora'){await contaComprovantes();ouveComprovantes();go('org-edicoes')}else go('inicio')}
@@ -1444,6 +1481,7 @@ function abrirPerfis(){fechaPerfis();if(!S.sessao)return;const eu=S.sessao.user;
     <button class="btn sec" data-novaconta="1" style="margin-top:10px">+ Entrar com outra conta</button>${telaAdmin()?'':'<button class="btn sec" data-go="conta" style="margin-top:8px">Conta e configurações</button>'}</div>`;
   document.body.appendChild(f);f.addEventListener('click',ev=>{if(ev.target===f||ev.target.closest('#pf-fecha'))fechaPerfis()});f.querySelector('.perfil-it.on,.perfil-it')?.focus()}
 async function sairDaConta(){
+  limparDadosDaConta();
   await desligaPushDaConta();
   const {error}=await sb.auth.signOut({scope:'local'});
   if(error)throw error;
@@ -1495,9 +1533,18 @@ function nav(){
   $('#navin').innerHTML=itens.map(([t,l])=>`<button data-go="${t}" ${S.tela===t||(t==='inicio'&&['edicao','mapa','montagem','feedback'].includes(S.tela))||(t==='org-selecao'&&S.tela==='org-inscrito')||(t==='org-edicoes'&&S.tela==='org-edicao-form')?'aria-current="page"':''}><svg viewBox="0 0 24 24" aria-hidden="true">${NI[t]||''}</svg>${l}${t==='org-selecao'&&S.compNovos?`<i class="badge">${S.compNovos}</i>`:''}${t==='org-edicoes'&&S.insNovas?`<i class="badge">${S.insNovas}</i>`:''}</button>`).join('');
 }
 async function render(){
-  temaDaTela();nav();const T=TELAS[S.tela]||TELAS.inicio;$('#tela').dataset.tela=S.tela;
-  try{const h=await T();$('#tela').innerHTML=(S.sessao&&!['auth','novasenha'].includes(S.tela)?topo():'')+h}catch(e){$('#tela').innerHTML=`<h1>Ops</h1><p class="sub">${esc(erroMsg(e))}</p><button class="btn sec" data-go="inicio">Voltar</button>`}
-  window.scrollTo(0,0);enfeitaDatas();filtrarCardsExp();if(AFTER[S.tela])AFTER[S.tela]();
+  const tela=S.tela,usuario=S.sessao?.user?.id,org=S.org?.id;
+  const contextoAtual=()=>S.tela===tela&&S.sessao?.user?.id===usuario&&S.org?.id===org;
+  temaDaTela();nav();const T=TELAS[tela]||TELAS.inicio;$('#tela').dataset.tela=tela;
+  try{
+    const html=await T();
+    if(!contextoAtual())return;
+    $('#tela').innerHTML=(S.sessao&&!['auth','novasenha'].includes(tela)?topo():'')+html;
+  }catch(e){
+    if(!contextoAtual())return;
+    $('#tela').innerHTML=`<h1>Ops</h1><p class="sub">${esc(erroMsg(e))}</p><button class="btn sec" data-go="inicio">Voltar</button>`;
+  }
+  window.scrollTo(0,0);enfeitaDatas();filtrarCardsExp();if(AFTER[tela])AFTER[tela]();
 }
 document.addEventListener('toggle',ev=>{const d=ev.target;if(!d.dataset||!d.dataset.grupo)return;S.gAbertos=S.gAbertos||new Set();if(d.open)S.gAbertos.add(d.dataset.grupo);else S.gAbertos.delete(d.dataset.grupo)},true);
 function go(t){fechaPerfis();if((t==='admin'||t.startsWith('admin-'))&&!S.admin){toast('Acesso restrito');return}if(telaAdmin(t)){if(S.canalComp){sb.removeChannel(S.canalComp);S.canalComp=null}}if(t==='org-planta'&&S.tela!=='org-planta'){S.plFoto=null;S.plFotoOriginal=null;S.plAvisosIA=null;S.plDesenhar=false;S.plDraft=null;S.plMedidasOk=!!S.plMapa}if(S.papel!=='organizadora'&&/^org-(?!config)/.test(t))t='inicio';if(t==='org-selecao')S.gAbertos=new Set();if(S.canal){sb.removeChannel(S.canal);S.canal=null}S.tela=t;render()}
@@ -1654,8 +1701,10 @@ async function blocoCancelada(e,ins){
 }
 async function inicioBase(){
   const e=S.edicao;
-  const {data:ins}=S.marca?await sb.from('inscricoes').select('*').eq('edicao_id',e.id).eq('marca_id',S.marca.id).maybeSingle():{data:null};
-  S.ins=ins;
+  const {data:basica,error}=S.marca?await sb.from('inscricoes').select(INSCRICAO_COLUNAS).eq('edicao_id',e.id).eq('marca_id',S.marca.id).maybeSingle():{data:null};
+  if(error)throw error;
+  const [ins]=basica?await juntarFinanceiro([basica]):[];
+  S.ins=ins||null;
   if(!S.marca){const cab0=`<button class="mini" data-go="inicio" style="border:0;background:none">← Eventos</button><div class="cardfeira" style="margin-top:6px">${toldo(e,abertaJa(e)?'Inscrições abertas':agendada(e)?'Abre '+quandoAbre(e):'Inscrições em breve')}<div class="c"><p style="font-family:var(--display);font-size:24px;font-weight:700;margin:0">${esc(e.titulo)}</p><p class="sub" style="margin:0">${periodo(e)}</p>${e.externa?'<span class="tag-ed">🌳 Ao ar livre</span>':''}</div></div>`+blocoEdital(e);
     const vals=[e.preco_2m!=null?['Espaço 2 m',money(e.preco_2m)]:null,e.preco_3m!=null?['Espaço 3 m',money(e.preco_3m)]:null,e.preco_unico!=null&&e.preco_2m==null&&e.preco_3m==null?['Valor',money(e.preco_unico)]:null].filter(Boolean);
     const pv=vals.length?`<div class="painel"><b class="secao">Valores</b>${vals.map(([a,b])=>`<div class="kv"><span>${a}</span><b>${b}</b></div>`).join('')}</div>`:'';
@@ -1711,16 +1760,16 @@ async function inicioBase(){
   let acao='';
   if(precisaRespMonta(ins,e))acao+=`<div class="painel mr-card"><b class="secao">Quando você vai montar? 🛠️</b><p style="margin:4px 0 8px">${parcial(ins)?'Você vem <b>'+diasTxt(diasIns(ins))+'</b>. ':''}Escolha uma opção:</p>${NOTA_MONTA}${opcoesMonta(e,ins)}</div>`;
   acao+=checkoutMP;
-  if(conf&&!ins.pago&&!checkoutMP){const valor=precoIns(e,ins);const metade=valor!=null?Math.round(valor*50)/100:null;const venc=prazoRestante(e);if(+ins.credito_usado>0&&valor!=null)acao+=`<div class="painel" style="border-color:var(--laranja)"><b>🎟️ ${money(+ins.credito_usado)} de crédito já descontado</b><p style="margin:4px 0 0">Falta pagar <b>${money(Math.max(0,valor-(+ins.valor_pago||0)))}</b>.</p></div>`;
+  if(conf&&!ins.pago&&!checkoutMP){const chavePix=await chavePixAutorizada(e.id);const valor=precoIns(e,ins);const metade=valor!=null?Math.round(valor*50)/100:null;const venc=prazoRestante(e);if(+ins.credito_usado>0&&valor!=null)acao+=`<div class="painel" style="border-color:var(--laranja)"><b>🎟️ ${money(+ins.credito_usado)} de crédito já descontado</b><p style="margin:4px 0 0">Falta pagar <b>${money(Math.max(0,valor-(+ins.valor_pago||0)))}</b>.</p></div>`;
     const parte=ins.pago_sinal?`o restante (segunda metade)${metade!=null?', '+money(metade):''}`:`${e.permite_sinal?'(total '+(valor!=null?money(valor):'')+' ou metade '+(metade!=null?money(metade):'')+')':valor!=null?money(valor):''}`;
     const msgLink=`Oi! Sou da marca ${S.marca.nome}, com presença confirmada na ${nomeEd(e)} (${periodo(e)}). Gostaria do link de pagamento do meu espaço: ${tamLabel(ins.tamanho)}${ins.dia_unico?', só '+dataBR(ins.dia_unico):''}, ${parte}. Estou ciente de que a taxa do link é por minha conta.`;
     acao+=`<div class="painel" style="background:var(--laranja-soft);border-color:transparent">${ins.pago_sinal?`<b>Falta o restante${metade!=null?': '+money(metade):''}</b><p style="margin:4px 0 0">Você já pagou a metade e garantiu sua vaga. Pague o restante até <b>${dataBR(venc)}</b>.</p>`:`<b>Pagamento ${ins.tamanho==='unico'?'do espaço':'do espaço '+tamLabel(ins.tamanho)}${valor!=null?': '+money(valor):''}</b>${e.permite_sinal?`<p style="margin:6px 0 0">Nessa edição dá pra pagar <b>metade agora${metade!=null?' ('+money(metade)+')':''}</b> pra garantir a vaga e já escolher seu lugar no mapa. O restante vence em <b>${dataBR(venc)}</b>.</p>`:''}`}
-    ${e.chave_pix?`<div class="kv" style="border:0;margin-top:6px;align-items:center"><span>Chave Pix</span><b style="word-break:break-all;text-align:right">${esc(e.chave_pix)}</b></div><button class="mini" id="copiar-pix" style="width:100%;margin-top:4px">Copiar chave Pix</button>`:''}
+    ${chavePix?`<div class="kv" style="border:0;margin-top:6px;align-items:center"><span>Chave Pix</span><b style="word-break:break-all;text-align:right">${esc(chavePix)}</b></div><button class="mini" id="copiar-pix" style="width:100%;margin-top:4px">Copiar chave Pix</button>`:''}
     ${e.whatsapp_organizacao?`<a class="btn sec" href="${zapLink(e.whatsapp_organizacao,msgLink)}" target="_blank" rel="noopener" style="margin-top:8px">Pedir link de pagamento (cartão)</a><p class="sub" style="margin:4px 0 0;font-size:12px">A taxa do link de pagamento é por conta do expositor.</p>`:''}
-    ${!e.chave_pix&&!e.whatsapp_organizacao?'<p class="sub" style="margin:6px 0 0">A organização vai passar os dados de pagamento.</p>':''}
+    ${!chavePix&&!e.whatsapp_organizacao?'<p class="sub" style="margin:6px 0 0">A organização vai passar os dados de pagamento.</p>':''}
     <p class="sub" style="margin:12px 0 6px">${ins.comprovante_path?`${(ins.comprovantes||[]).length>1?`Você já enviou ${(ins.comprovantes||[]).length} comprovantes.`:'Comprovante enviado.'} ${garantiu(ins)?'Pagou o restante? Envie mais um.':'Assim que a organização conferir, o mapa de vagas libera.'}`:'Depois de pagar, envie o comprovante (foto, print ou PDF).'}</p>
     <label class="btn ${ins.comprovante_path?'sec':'pri'}" for="comp-file" style="font-weight:600">${ins.comprovante_path?'Enviar mais um comprovante':'Enviar comprovante'}</label><input id="comp-file" type="file" accept="image/*,application/pdf" hidden></div>`}
-  if(conf&&ins.pago){const nC=(ins.comprovantes||[]).length||(ins.comprovante_path?1:0);acao+=`<div class="painel"><b class="secao">Comprovantes</b><p class="sub" style="margin:4px 0 8px">${nC?`${nC===1?'1 comprovante enviado.':nC+' comprovantes enviados.'} `:''}Ficou faltando algum? Dá pra enviar aqui a qualquer momento.</p><label class="btn sec" for="comp-file" style="font-weight:600">${nC?'Enviar mais um comprovante':'Enviar comprovante'}</label><input id="comp-file" type="file" accept="image/*,application/pdf" hidden></div>`}
+  if(conf&&ins.pago&&!ins.pago_via_mp){const nC=(ins.comprovantes||[]).length||(ins.comprovante_path?1:0);acao+=`<div class="painel"><b class="secao">Comprovantes</b><p class="sub" style="margin:4px 0 8px">${nC?`${nC===1?'1 comprovante enviado.':nC+' comprovantes enviados.'} `:''}Ficou faltando algum? Dá pra enviar aqui a qualquer momento.</p><label class="btn sec" for="comp-file" style="font-weight:600">${nC?'Enviar mais um comprovante':'Enviar comprovante'}</label><input id="comp-file" type="file" accept="image/*,application/pdf" hidden></div>`}
   if(conf&&garantiu(ins)&&e.mapa_id&&!ins.divide_com)acao+=area?`<button class="btn sec" data-go="mapa" style="margin-bottom:8px">Ver a área ${esc(area.nome)} no mapa</button>`:`<button class="btn ${ins.vaga_id?'sec':'pri'}" data-go="mapa" style="margin-bottom:8px">${ins.vaga_id?'Ver minha vaga no mapa':'Escolher minha vaga'}</button>`;
   if(conf||ins.status==='recebida')acao+=`<button class="btn ${mont?'sec':'amarelo'}" data-go="montagem">${mont?'Editar montagem e estacionamento':'Preencher montagem e estacionamento'}</button>`;
   const editar=`<div class="painel"><b class="secao">Sua inscrição</b><div class="kv" style="margin-top:8px"><span>Tamanho do espaço</span><b>${tamLabel(ins.tamanho)}</b></div>${+ins.credito_usado>0?`<div class="kv"><span>Crédito da edição cancelada</span><b>${money(+ins.credito_usado)}</b></div>`:''}${e.externa?`<div class="kv"><span>Gazebo</span><b style="${ins.gazebo==null?'color:var(--tomate)':''}">${ins.gazebo==null?'Falta responder':ins.gazebo?'Sim (vaga de 3 m)':'Não'}</b></div>${ins.status==='recebida'||ins.gazebo==null?`<div class="opcoes" style="margin:6px 0 4px">${[['1','Levo gazebo',ins.gazebo===true],['0','Sem gazebo',ins.gazebo===false]].map(([v,l,on])=>`<button class="op" data-gzins="${v}" aria-pressed="${on}" style="min-height:48px"><b style="font-size:15px;font-family:var(--body)">${l}</b></button>`).join('')}</div>`:''}`:''}${combinado(ins)?`<div class="kv"><span>Combinado com a organização</span><b style="text-align:right">${(ins.dias_combinados||[]).length?diasTxt(ins.dias_combinados):''}${(ins.dias_combinados||[]).length&&ins.valor_combinado!=null?' · ':''}${ins.valor_combinado!=null?money(ins.valor_combinado):''}</b></div>`:e.permite_dia_unico&&e.dia_unico_liberado?`<div class="kv"><span>Participação</span><b>${ins.dia_unico?'Só '+dataBR(ins.dia_unico):'Todos os dias'}</b></div>${ins.status==='recebida'?`<p class="sub" style="margin:6px 0 8px;font-size:13px">Enquanto a organização não confirma, dá pra trocar os dias:</p><div class="opcoes">${[['','Todos os dias'],[e.dia_unico_liberado,'Só '+dataBR(e.dia_unico_liberado)]].map(([v,l])=>`<button class="op" data-novodia="${v||'todos'}" aria-pressed="${(ins.dia_unico||'')===v}" style="min-height:52px"><b style="font-size:16px;font-family:var(--body)">${l}</b></button>`).join('')}</div>`:`<p class="sub" style="margin:6px 0 0;font-size:13px">Pra trocar os dias agora, fale com a organização.</p>`}`:ins.dia_unico?`<div class="kv"><span>Participação</span><b>Só ${dataBR(ins.dia_unico)}</b></div>`:''}
@@ -1787,8 +1836,8 @@ TELAS.inicio=async()=>{
       +(pr.length?`<h2 style="margin-top:26px">Eventos que vêm por aí</h2><p class="sub" style="margin-top:-6px">Toque pra ver local, datas, valores e edital.</p>${filtroBuscaHTML(false)}${pr.map(cardV).join('')}`:'');}
   await carregaPend();
   const hoje=new Date().toISOString().slice(0,10);
-  const [proximas,{data:mi}]=await Promise.all([listarProximas(),sb.from('inscricoes').select(`id,edicao_id,status,pago,pago_sinal,tamanho,dia_unico,vaga_id,valor_combinado,dias_combinados,monta_no_dia,monta_respondido,divide_com,cancel_valor,cancel_escolha,reembolsado_em,credito_destino,edicoes(*,organizacoes(${ORGCOLS}),edicao_colabs(status,organizacoes(${ORGCOLS}))),montagem(inscricao_id)`).eq('marca_id',S.marca.id)]);
-  const mins=(mi||[]).filter(x=>x.edicoes),ids=new Set(mins.map(x=>x.edicao_id));
+  const [proximas,{data:mi}]=await Promise.all([listarProximas(),sb.from('inscricoes').select(`id,edicao_id,status,pago,pago_sinal,tamanho,dia_unico,vaga_id,dias_combinados,monta_no_dia,monta_respondido,divide_com,cancel_escolha,reembolsado_em,credito_destino,edicoes(${EDICAO_COLUNAS},organizacoes(${ORGCOLS}),edicao_colabs(status,organizacoes(${ORGCOLS}))),montagem(inscricao_id)`).eq('marca_id',S.marca.id)]);
+  const mins=(await juntarFinanceiro(mi)).filter(x=>x.edicoes),ids=new Set(mins.map(x=>x.edicao_id));
   const disponiveis=proximas.filter(e=>!ids.has(e.id)&&!cancelada(e));let filtroCid='';
   const pendCx=x=>cancelada(x.edicoes)&&+x.cancel_valor>0&&!x.cancel_escolha&&!x.reembolsado_em&&!x.credito_destino&&(['reembolso'].includes(x.edicoes.cancel_modo)||!(x.edicoes.cancel_modo&&x.edicoes.cancel_modo!=='escolha')&&!(x.edicoes.cancel_prazo&&hoje>x.edicoes.cancel_prazo));
   const ativa=x=>fimEd(x.edicoes)>=hoje&&(!cancelada(x.edicoes)||pendCx(x));
@@ -1839,7 +1888,7 @@ TELAS.inicio=async()=>{
 };
 TELAS.edicao=async()=>{
   if(!S.edicao)return TELAS.inicio();
-  const {data}=await sb.from('edicoes').select(`*,organizacoes(${ORGCOLS}),edicao_colabs(status,organizacoes(${ORGCOLS}))`).eq('id',S.edicao.id).single();if(data)S.edicao=data;temaDaTela();
+  const {data}=await sb.from('edicoes').select(`${EDICAO_COLUNAS},organizacoes(${ORGCOLS}),edicao_colabs(status,organizacoes(${ORGCOLS}))`).eq('id',S.edicao.id).single();if(data)S.edicao=data;temaDaTela();
   await carregaPend(S.edicao.organizacao_id);
   return await inicioBase();
 };
@@ -2006,9 +2055,14 @@ const mensagemEquipe=()=>`Oi! Acesse o Colanessa para trabalhar na equipe de ${S
 TELAS['org-equipe']=async()=>{
   const volta='<button class="mini" data-go="org-config" style="border:0;background:none">← Dados do evento</button><h1>Equipe</h1>';
   if(!podeGerenciarEquipe())return volta+'<p class="sub">Somente a proprietária pode gerenciar a equipe.</p>';
-  const {data,error}=await sb.rpc('listar_equipe_detalhes',{p_org:S.org.id});
+  const [{data,error},{data:financeiros,error:erroFinanceiro}]=await Promise.all([
+    sb.rpc('listar_equipe_detalhes',{p_org:S.org.id}),
+    sb.rpc('cn_equipe_financeira',{p_org:S.org.id})
+  ]);
+  if(erroFinanceiro)throw erroFinanceiro;
+  const equipeFinanceira=new Set((financeiros||[]).map(m=>m.user_id));
   if(error)return volta+`<p class="erro" role="alert">${esc(erroMsg(error))}</p>`;
-  return volta+`<p class="sub">Gerencie quem trabalha com você em ${esc(S.org.nome)}.</p><div class="painel"><details><summary style="cursor:pointer;font-weight:700;padding:8px 0">🔗 Compartilhar acesso à equipe</summary><p class="sub">Envie o acesso ao Colanessa. Só as contas já vinculadas podem gerenciar este evento.</p><textarea id="eq-mensagem" readonly aria-label="Mensagem de acesso à equipe" rows="5">${esc(mensagemEquipe())}</textarea><div class="row" style="margin-top:10px;flex-wrap:wrap"><button class="btn sec" id="eq-copiar">Copiar convite</button><a class="btn pri" style="text-align:center;text-decoration:none" href="https://wa.me/?text=${encodeURIComponent(mensagemEquipe())}" target="_blank" rel="noopener noreferrer">Compartilhar no WhatsApp</a></div>${navigator.share?'<button class="btn sec" id="eq-share" style="margin-top:8px">Outros aplicativos</button>':''}</details></div><div class="painel"><h2 style="margin-top:0">Integrantes (${data?.length||0})</h2>${(data||[]).map(m=>`<div class="kv" style="gap:8px;align-items:center;flex-wrap:wrap"><div style="min-width:0;overflow-wrap:anywhere"><b>${esc(m.email)}</b><p class="sub" style="margin:4px 0">${m.papel==='dona'?'Proprietária':'Equipe · gestão do evento'}</p></div>${m.papel==='equipe'?`<button class="mini" data-equipe-remover="${esc(m.user_id)}">Remover</button><div style="flex-basis:100%;padding:8px 0" data-equipe-permissoes="${esc(m.user_id)}"><p class="sub" style="margin:0 0 8px">Permissões adicionais</p><label class="check"><input type="checkbox" data-eq-editar ${m.pode_editar_dados?'checked':''}> Editar dados, logo e cores do evento</label><label class="check"><input type="checkbox" data-eq-limpar ${m.pode_limpar_dados?'checked':''}> Apagar CPFs e placas em lote após o evento</label><button class="mini" data-equipe-salvar="${esc(m.user_id)}">Salvar permissões</button></div>`:'<span class="status ok">Proprietária</span>'}</div>`).join('')}</div><div class="painel"><h2 style="margin-top:0">Adicionar colaborador</h2><p class="sub">A pessoa precisa ter uma conta confirmada no Colanessa. O perfil Equipe mantém a gestão operacional. A proprietária pode liberar edição dos dados do evento e limpeza de dados pessoais para cada integrante.</p><label for="eq-email">E-mail da conta</label><input id="eq-email" type="email" maxlength="254" autocomplete="off" placeholder="nome@email.com"><p class="erro" id="eq-erro" role="alert"></p><button class="btn pri" id="eq-add">Adicionar à equipe</button></div>`;
+  return volta+`<p class="sub">Gerencie quem trabalha com você em ${esc(S.org.nome)}.</p><div class="painel"><details><summary style="cursor:pointer;font-weight:700;padding:8px 0">🔗 Compartilhar acesso à equipe</summary><p class="sub">Envie o acesso ao Colanessa. Só as contas já vinculadas podem gerenciar este evento.</p><textarea id="eq-mensagem" readonly aria-label="Mensagem de acesso à equipe" rows="5">${esc(mensagemEquipe())}</textarea><div class="row" style="margin-top:10px;flex-wrap:wrap"><button class="btn sec" id="eq-copiar">Copiar convite</button><a class="btn pri" style="text-align:center;text-decoration:none" href="https://wa.me/?text=${encodeURIComponent(mensagemEquipe())}" target="_blank" rel="noopener noreferrer">Compartilhar no WhatsApp</a></div>${navigator.share?'<button class="btn sec" id="eq-share" style="margin-top:8px">Outros aplicativos</button>':''}</details></div><div class="painel"><h2 style="margin-top:0">Integrantes (${data?.length||0})</h2>${(data||[]).map(m=>`<div class="kv" style="gap:8px;align-items:center;flex-wrap:wrap"><div style="min-width:0;overflow-wrap:anywhere"><b>${esc(m.email)}</b><p class="sub" style="margin:4px 0">${m.papel==='dona'?'Proprietária':'Equipe · gestão do evento'}</p></div>${m.papel==='equipe'?`<button class="mini" data-equipe-remover="${esc(m.user_id)}">Remover</button><div style="flex-basis:100%;padding:8px 0" data-equipe-permissoes="${esc(m.user_id)}"><p class="sub" style="margin:0 0 8px">Permissões adicionais</p><label class="check"><input type="checkbox" data-eq-editar ${m.pode_editar_dados?'checked':''}> Editar dados, logo e cores do evento</label><label class="check"><input type="checkbox" data-eq-limpar ${m.pode_limpar_dados?'checked':''}> Apagar CPFs e placas em lote após o evento</label><label class="check"><input type="checkbox" data-eq-financas ${equipeFinanceira.has(m.user_id)?'checked':''}> Acessar financeiro</label><button class="mini" data-equipe-salvar="${esc(m.user_id)}">Salvar permissões</button></div>`:'<span class="status ok">Proprietária</span>'}</div>`).join('')}</div><div class="painel"><h2 style="margin-top:0">Adicionar colaborador</h2><p class="sub">A pessoa precisa ter uma conta confirmada no Colanessa. O perfil Equipe mantém a gestão operacional. A proprietária pode liberar edição dos dados do evento e limpeza de dados pessoais para cada integrante.</p><label for="eq-email">E-mail da conta</label><input id="eq-email" type="email" maxlength="254" autocomplete="off" placeholder="nome@email.com"><p class="erro" id="eq-erro" role="alert"></p><button class="btn pri" id="eq-add">Adicionar à equipe</button></div>`;
 };
 TELAS['org-config']=async()=>{const o=S.org;if(!o)return TELAS.conta();if(!podeGerenciarEquipe()){const {data:ok}=await sb.rpc('equipe_pode',{p_org:o.id,p_permissao:'editar_dados'});if(!ok)return '<button class="mini" data-go="conta" style="border:0;background:none">← Conta</button><h1>Dados do evento</h1><p class="sub">A proprietária ainda não liberou a edição dos dados deste evento para sua conta.</p>';} if(S.cfgDe!==o.id){S.cfgDe=o.id;S.cfg={cor_primaria:coresDe(o)?o.cor_primaria:'#17161C',cor_destaque:coresDe(o)?o.cor_destaque:'#5B3DF5',logo_url:o.logo_url}}const c=S.cfg;
   return `<button class="mini" data-go="conta" style="border:0;background:none">← Conta</button><h1>Dados do evento</h1><p class="sub">O que aparece pros expositores. <button class="mini" data-divulga="" style="min-height:36px;margin-left:4px">🔗 Link do evento</button></p><div class="painel">
@@ -2123,14 +2177,14 @@ function mostraAvisoMontagem(){const x=S.avisoMont;if(!x||!x.edicoes)return;cons
   const dias=Math.max(0,Math.round((new Date(e.data+'T12:00:00')-new Date(hj+'T12:00:00'))/86400000));
   const o=document.createElement('div');o.className='aviso-fundo';o.innerHTML=`<div class="aviso" role="alertdialog" aria-labelledby="av-t"><span class="aviso-berg">${berg(54)}</span><b id="av-t">${dias===0?'O evento é hoje!':dias===1?'Falta 1 dia pro evento!':`Faltam ${dias} dias pro evento!`}</b><p>${esc(nomeEd(e))} · ${periodo(e)}</p><p>Falta preencher os <b>dados da montagem</b>: mesas, cadeiras, quem vai montar e estacionamento. A gente precisa disso pra organizar tudo com o local.</p><button class="btn pri" id="av-mont">Preencher agora</button><button class="btn sec" id="av-ok" style="margin-top:8px">Agora não</button></div>`;
   document.body.appendChild(o);const fecha=()=>o.remove();o.querySelector('#av-ok').onclick=fecha;o.addEventListener('click',ev=>{if(ev.target===o)fecha()});
-  o.querySelector('#av-mont').onclick=async()=>{fecha();const {data}=await sb.from('inscricoes').select('*').eq('id',x.id).maybeSingle();S.edicao=e;if(data){S.ins=data;go('montagem')}else go('edicao')}}
+  o.querySelector('#av-mont').onclick=async()=>{fecha();const {data}=await sb.from('inscricoes').select(INSCRICAO_COLUNAS).eq('id',x.id).maybeSingle();S.edicao=e;if(data){S.ins=data;go('montagem')}else go('edicao')}}
 async function mostraAvisoVaga(){const x=S.avisoVaga;if(!x||!x.edicoes)return false;const e=x.edicoes;const hoje=new Date();const hj=hoje.getFullYear()+'-'+String(hoje.getMonth()+1).padStart(2,'0')+'-'+String(hoje.getDate()).padStart(2,'0');
   const k='avisoVaga:'+x.id+':'+hj;try{if(localStorage.getItem(k))return false}catch{}
   try{const {data:mp}=await sb.from('mapas').select('areas').eq('id',e.mapa_id).maybeSingle();if(areaSeg(mp,S.marca?.segmento))return false}catch{}
   try{localStorage.setItem(k,'1')}catch{}
   const o=document.createElement('div');o.className='aviso-fundo';o.innerHTML=`<div class="aviso" role="alertdialog" aria-labelledby="av-t"><span class="aviso-berg">${berg(54)}</span><b id="av-t">Escolha sua vaga no mapa!</b><p>${esc(nomeEd(e))} · ${periodo(e)}</p><p>Seu pagamento já liberou o mapa. Escolha o seu lugar até <b>${prazoVagaTxt(e)}</b>. Depois disso, a organização escolhe por você.</p><button class="btn pri" id="av-vaga">Escolher agora</button><button class="btn sec" id="av-ok" style="margin-top:8px">Agora não</button></div>`;
   document.body.appendChild(o);const fecha=()=>o.remove();o.querySelector('#av-ok').onclick=fecha;o.addEventListener('click',ev=>{if(ev.target===o)fecha()});
-  o.querySelector('#av-vaga').onclick=async()=>{fecha();const {data}=await sb.from('inscricoes').select('*').eq('id',x.id).maybeSingle();S.edicao=e;if(data){S.ins=data;go('mapa')}else go('edicao')};return true}
+  o.querySelector('#av-vaga').onclick=async()=>{fecha();const {data}=await sb.from('inscricoes').select(INSCRICAO_COLUNAS).eq('id',x.id).maybeSingle();S.edicao=e;if(data){S.ins=data;go('mapa')}else go('edicao')};return true}
 function mostraAvisoMontaDia(){const x=S.avisoMontaDia;if(!x||!x.edicoes)return false;const e=x.edicoes;
   const o=document.createElement('div');o.className='aviso-fundo';o.innerHTML=`<div class="aviso" role="alertdialog" aria-labelledby="av-t"><span class="aviso-berg">${berg(54)}</span><b id="av-t">Quando você vai montar?</b><p>${esc(nomeEd(e))} · ${parcial(x)?'você vem <b>'+diasTxt(diasIns(x))+'</b>':periodo(e)}</p>${NOTA_MONTA}${opcoesMonta(e,x)}<button class="btn sec" id="av-ok" style="margin-top:10px">Responder depois</button></div>`;
   document.body.appendChild(o);const fecha=()=>o.remove();o.querySelector('#av-ok').onclick=fecha;return true}
@@ -2140,14 +2194,16 @@ function mostraAprovada(){const x=S.avisoAprov;if(!x||!x.edicoes)return false;co
 AFTER.inicio=async()=>{if(mostraAprovada())return;if(mostraAvisoMontaDia())return;if(mostraAvisoRestante()===true)return;if(await mostraAvisoVaga())return;mostraAvisoMontagem()};
 
 /* ================= ORGANIZADORA ================= */
-async function listaEdicoes(){const {data,error}=await sb.from('edicoes').select('*').eq('organizacao_id',S.org.id).order('data',{ascending:false});if(error)throw error;return data||[]}
-TELAS['org-edicoes']=async()=>{const ed=await listaEdicoes();S.edicoes=ed;await carregaColabsOrg(ed.map(x=>x.id));await contaComprovantes();
-  const edsC=ed.filter(cancelada);let reemb=[];if(edsC.length){const {data:rp}=await sb.from('inscricoes').select('id,edicao_id').in('edicao_id',edsC.map(x=>x.id)).eq('cancel_escolha','reembolso').is('reembolsado_em',null);reemb=rp||[]}
+async function listaEdicoes(){const {data,error}=await sb.from('edicoes').select(EDICAO_COLUNAS).eq('organizacao_id',S.org.id).order('data',{ascending:false});if(error)throw error;return data||[]}
+TELAS['org-edicoes']=async()=>{const ed=await listaEdicoes();S.edicoes=ed;await carregaColabsOrg(ed.map(x=>x.id));await contaComprovantes();const financeiro=await acessoFinanceiro();
+  const edsC=ed.filter(cancelada);let reemb=[];if(financeiro&&edsC.length){const {data:rp}=await sb.from('inscricoes').select('id,edicao_id').in('edicao_id',edsC.map(x=>x.id)).eq('cancel_escolha','reembolso').is('reembolsado_em',null);reemb=rp||[]}
   const avisoReemb=reemb.length?`<button class="btn" data-cancelv="${reemb[0].edicao_id}" style="background:#C0392B;color:#fff;border:0;margin-bottom:12px">💸 ${reemb.length} ${reemb.length===1?'reembolso pra fazer':'reembolsos pra fazer'} ›</button>`:'';
-  const idsEd=ed.map(e=>e.id);const [{data:ins},{data:preA}]=idsEd.length?await Promise.all([sb.from('inscricoes').select('edicao_id,status,pago,pago_sinal,valor_pago,tamanho,dia_unico,isento,valor_combinado').in('edicao_id',idsEd),sb.from('pre_inscricoes').select('edicao_id,valor_pago').in('edicao_id',idsEd).is('inscricao_id',null)]):[{data:[]},{data:[]}];const cnt={};(ins||[]).forEach(x=>{const c=cnt[x.edicao_id]=cnt[x.edicao_id]||{t:0,c:0,p:0};c.t++;if(x.status==='confirmada'){c.c++;if(x.pago)c.p++}});
-  const fin={};ed.forEach(e=>{fin[e.id]=resumoFin((ins||[]).filter(x=>x.edicao_id===e.id),e,(preA||[]).filter(x=>x.edicao_id===e.id))});
+  const idsEd=ed.map(e=>e.id);const [{data:insBase},{data:preBase}]=idsEd.length?await Promise.all([sb.from('inscricoes').select('id,edicao_id,status,pago,pago_sinal,tamanho,dia_unico,isento').in('edicao_id',idsEd),financeiro?sb.from('pre_inscricoes').select('id,edicao_id').in('edicao_id',idsEd).is('inscricao_id',null):{data:[]}]):[{data:[]},{data:[]}];
+  const [ins,preA]=financeiro?await Promise.all([juntarFinanceiro(insBase),juntarFinanceiro(preBase,'cn_financeiro_pre_inscricoes')]):[insBase,[]];
+  const cnt={};(ins||[]).forEach(x=>{const c=cnt[x.edicao_id]=cnt[x.edicao_id]||{t:0,c:0,p:0};c.t++;if(x.status==='confirmada'){c.c++;if(x.pago)c.p++}});
+  const fin={};if(financeiro)ed.forEach(e=>{fin[e.id]=resumoFin((ins||[]).filter(x=>x.edicao_id===e.id),e,(preA||[]).filter(x=>x.edicao_id===e.id))});
   const hoje=new Date().toISOString().slice(0,10);
-  return `${avisoReemb}${S.org.status!=='ativa'?`<div class="painel" style="background:var(--laranja-soft);border-color:var(--laranja)"><b>${S.org.status==='suspensa'?'Evento suspenso':'Esperando aprovação'}</b><p style="margin:4px 0 0;font-size:14px">${S.org.status==='suspensa'?'O evento está fora do ar. Fale com a plataforma.':'O evento ainda não aparece pros expositores. Enquanto isso, prepare tudo: dados e cores, mapa e edições. Quando estiver pronta, a plataforma aprova e ela entra no ar.'}</p>${S.org.status==='pendente'?`<div class="row" style="margin-top:10px;flex-wrap:wrap"><button class="mini" data-go="org-config" style="min-height:44px">Dados e cores</button><button class="mini" data-go="org-mapas" style="min-height:44px">Mapa</button><button class="mini pri" data-editar="nova" style="min-height:44px">Criar edição</button></div>`:''}</div>`:''}${bannerPush()}${painelColabs()}${resumoOrg(ed,cnt,fin)}<div class="topo"><h1>Edições</h1><div class="row" style="gap:8px;flex:none"><button class="mini" data-divulga="" style="min-height:44px;padding:0 14px">🔗 Link do evento</button><button class="mini pri" data-editar="nova" style="min-height:44px;padding:0 16px">+ Nova</button></div></div>
+  return `${avisoReemb}${S.org.status!=='ativa'?`<div class="painel" style="background:var(--laranja-soft);border-color:var(--laranja)"><b>${S.org.status==='suspensa'?'Evento suspenso':'Esperando aprovação'}</b><p style="margin:4px 0 0;font-size:14px">${S.org.status==='suspensa'?'O evento está fora do ar. Fale com a plataforma.':'O evento ainda não aparece pros expositores. Enquanto isso, prepare tudo: dados e cores, mapa e edições. Quando estiver pronta, a plataforma aprova e ela entra no ar.'}</p>${S.org.status==='pendente'?`<div class="row" style="margin-top:10px;flex-wrap:wrap"><button class="mini" data-go="org-config" style="min-height:44px">Dados e cores</button><button class="mini" data-go="org-mapas" style="min-height:44px">Mapa</button><button class="mini pri" data-editar="nova" style="min-height:44px">Criar edição</button></div>`:''}</div>`:''}${bannerPush()}${painelColabs()}${resumoOrg(ed,cnt,fin,financeiro)}<div class="topo"><h1>Edições</h1><div class="row" style="gap:8px;flex:none"><button class="mini" data-divulga="" style="min-height:44px;padding:0 14px">🔗 Link do evento</button><button class="mini pri" data-editar="nova" style="min-height:44px;padding:0 16px">+ Nova</button></div></div>
   ${(()=>{const atual=hoje.slice(0,7);const meses=[...new Set(ed.map(e=>e.data?.slice(0,7)).filter(Boolean))].sort();const futuros=ed.filter(e=>!cancelada(e)&&fimEd(e)>=hoje).sort((a,b)=>a.data.localeCompare(b.data));const escolhido=S.mesEdicoes&&meses.includes(S.mesEdicoes)?S.mesEdicoes:(meses.includes(atual)?atual:(futuros[0]?.data.slice(0,7)||meses[meses.length-1]||atual));S.mesEdicoes=escolhido;const nome=ym=>new Date(ym+'-01T12:00:00').toLocaleDateString('pt-BR',{month:'long'});const ano=ym=>ym.slice(0,4);const indice=meses.indexOf(escolhido);const outras=futuros.filter(e=>e.data.slice(0,7)!==escolhido);const historico=ed.filter(e=>cancelada(e)||fimEd(e)<hoje);const doMes=ed.filter(e=>e.data.slice(0,7)===escolhido&&!cancelada(e));return '<div class="agenda-navegacao"><div class="agenda-mes"><button class="agenda-seta" aria-label="Mês anterior" data-mes-nav="'+(meses[indice-1]||'')+'" '+(indice<=0?'disabled':'')+'>‹</button><div class="agenda-mes-titulo"><strong>'+nome(escolhido)+'</strong><span>'+ano(escolhido)+'</span></div><button class="agenda-seta" aria-label="Próximo mês" data-mes-nav="'+(meses[indice+1]||'')+'" '+(indice<0||indice===meses.length-1?'disabled':'')+'>›</button></div>'+(outras.length?'<details class="agenda-lista"><summary>Próximas edições <span>'+outras.length+'</span></summary>'+outras.map(e=>'<button class="agenda-item" data-editar="'+e.id+'"><span><b>'+esc(nomeEd(e))+'</b><small>'+periodo(e)+'</small></span><span>›</span></button>').join('')+'</details>':'')+(historico.length?'<details class="agenda-lista"><summary>Histórico e canceladas <span>'+historico.length+'</span></summary>'+historico.sort((a,b)=>b.data.localeCompare(a.data)).map(e=>'<button class="agenda-item" data-editar="'+e.id+'"><span><b>'+esc(nomeEd(e))+'</b><small>'+periodo(e)+'</small></span><span>›</span></button>').join('')+'</details>':'')+'</div>'+(doMes.length?'<div class="grade-cards">':'<p class="agenda-vazia">Nenhuma edição neste mês.</p>')})()}
   ${(ed.filter(e=>e.data.slice(0,7)===S.mesEdicoes&&!cancelada(e)).sort((a,b)=>a.data.localeCompare(b.data))).map(e=>{const c=cnt[e.id]||{t:0,c:0,p:0};const passou=fimEd(e)<hoje||cancelada(e);const st=cancelada(e)?['Cancelada','n']:passou?['Encerrada','n']:abertaJa(e)?['Inscrições abertas','ok']:agendada(e)?['Abre '+quandoAbre(e),'']:['Inscrições fechadas','n'];
     return `<div class="edcard ${passou?'passada':''}">${toldo(e,st[0])}<div class="c"><p style="font-family:var(--display);font-size:22px;font-weight:700;margin:0">${esc(nomeEd(e))}</p><p class="sub" style="margin:2px 0 0">${periodo(e)}${e.local?' · '+esc(e.local):''}</p>${passou?'':e.sem_mapa?'<span class="tag-ed" style="background:var(--line);color:var(--ink-2)">🗺️ Sem mapa</span>':!e.mapa_id?'<span class="tag-ed" style="background:#FBE3DF;color:#9B2C20">⚠️ Falta mapa</span>':''}${colabTagDona(e)}
@@ -2159,7 +2215,8 @@ TELAS['org-edicao-form']=async()=>{
   S.grupoForm='';if(S.edForm?.id){const {data:pv}=await sb.from('edicao_privado').select('link_grupo').eq('edicao_id',S.edForm.id).maybeSingle();S.grupoForm=pv?.link_grupo||''}
   const ultima=[...todas].sort((a,b)=>a.data<b.data?1:-1)[0];
   const proxTitulo=()=>{const base=todas.map(x=>x.titulo||'').find(t=>/\d+/.test(t));if(!base)return String(S.org.nome).toUpperCase();const nums=todas.map(x=>parseInt((String(x.titulo).match(/(\d+)\s*[ªºa°]?/)||[])[1]||0,10));const n=Math.max(...nums)+1;return base.replace(/\d+/,String(n)).toUpperCase()};
-  const e=S.edForm||{titulo:proxTitulo(),data:'',tipo:ultima?.tipo||null,gratuita:!!ultima?.gratuita,perguntas:ultima?.perguntas||[],inscricoes_abertas:false,whatsapp_organizacao:ultima?.whatsapp_organizacao||'',local:ultima?.local||'',endereco:ultima?.endereco||'',chave_pix:ultima?.chave_pix||'',preco_2m:ultima?.preco_2m,preco_3m:ultima?.preco_3m,preco_unico:ultima?.preco_unico,valor_estacionamento:ultima?.valor_estacionamento,video_estacionamento_url:ultima?.video_estacionamento_url||null,mapa_id:ultima?.mapa_id||null};
+  const financeiro=await acessoFinanceiro();
+  const e=S.edForm||{titulo:proxTitulo(),data:'',tipo:ultima?.tipo||null,gratuita:!!ultima?.gratuita,perguntas:ultima?.perguntas||[],inscricoes_abertas:false,whatsapp_organizacao:ultima?.whatsapp_organizacao||'',local:ultima?.local||'',endereco:ultima?.endereco||'',preco_2m:ultima?.preco_2m,preco_3m:ultima?.preco_3m,preco_unico:ultima?.preco_unico,valor_estacionamento:ultima?.valor_estacionamento,video_estacionamento_url:ultima?.video_estacionamento_url||null,mapa_id:ultima?.mapa_id||null};
   if(S.videoDe!==(e.id||'nova')){S.videoForm=e.video_estacionamento_url||null;S.videoDe=e.id||'nova'}
   if(S.capaDe!==(e.id||'nova')){S.capaForm=e.capa_url||null;S.capaDe=e.id||'nova'}
   if(S.editalDe!==(e.id||'nova')){S.editalForm=e.edital_url?{url:e.edital_url,nome:e.edital_nome||'Edital'}:null;S.editalDe=e.id||'nova'}
@@ -2211,7 +2268,7 @@ TELAS['org-edicao-form']=async()=>{
   <label for="e-premio" style="margin-top:14px">Ação promocional da edição</label><select id="e-premio"><option value="">Nenhuma</option>${premiosOrg(e.roleta?(e.premio_nome||'Roleta premiada'):null).map(n=>`<option value="${esc(n)}" ${e.roleta&&(e.premio_nome||'Roleta premiada')===n?'selected':''}>${esc(n)}</option>`).join('')}<option value="__nova__">+ Criar ação personalizada</option></select><div id="e-acao-nome-w" hidden><label for="e-acao-nome">Nome da ação</label><input id="e-acao-nome" maxlength="80" placeholder="Ex.: Sacola surpresa"></div><input type="checkbox" id="e-roleta" ${e.roleta?'checked':''} hidden>
   <div id="e-rl-w" ${e.roleta?'':'hidden'}><label for="e-acao-desc">Como funciona a ação? (opcional)</label><textarea id="e-acao-desc" rows="2" placeholder="Ex.: cada expositor oferece brindes ou descontos">${esc(e.acao_descricao||'')}</textarea><label for="e-rllim">Prazo para participar ou editar</label><input id="e-rllim" type="date" value="${v('roleta_limite')}"><p class="sub" style="margin:4px 0 0;font-size:12px" id="e-rllim-dica"></p></div>
   <p class="sub" style="margin:4px 0 0;font-size:12px">Participação opcional. Expositores informam itens e quantidades, mesmo antes da aprovação.</p>
-  <label for="e-pix">Chave Pix</label><input id="e-pix" value="${v('chave_pix')}">
+  ${financeiro?`<label for="e-pix">Chave Pix</label><input id="e-pix" value="${esc(await chavePixAutorizada(e.id||ultima?.id)||'')}">`:''}
   <label for="e-grupo">Link do grupo do WhatsApp da edição</label><input id="e-grupo" inputmode="url" value="${esc(S.grupoForm||'')}" placeholder="https://chat.whatsapp.com/…">
   <p class="sub" style="margin:4px 0 0;font-size:12px">Só quem for confirmado nessa edição vê o botão pra entrar no grupo.</p>
   <label for="e-zap">WhatsApp da organização</label><input id="e-zap" inputmode="tel" value="${v('whatsapp_organizacao')}" placeholder="(54) 9 ____-____">
@@ -2242,8 +2299,12 @@ TELAS['org-selecao']=async()=>{
   if(!S.orgEdicao&&ed.length)S.orgEdicao=ed[0].id;
   if(!S.orgEdicao)return `<h1>Seleção</h1><p class="sub">Crie uma edição primeiro.</p>`;
   const e=ed.find(x=>x.id===S.orgEdicao);
-  const [ins,ct,pre]=await Promise.all([sb.from('inscricoes').select('*, marcas(*), decisoes(decisao)').eq('edicao_id',S.orgEdicao).order('criado_em'),sb.from('edicao_cotas').select('*').eq('edicao_id',S.orgEdicao),sb.from('pre_inscricoes').select('*').eq('edicao_id',S.orgEdicao).is('inscricao_id',null).order('criado_em')]);
-  if(ins.error)throw ins.error;
+  const financeiro=await acessoFinanceiro();S.finDados=null;
+  const [ins,ct,pre]=await Promise.all([sb.from('inscricoes').select(`${INSCRICAO_COLUNAS},marcas(*),decisoes(decisao)`).eq('edicao_id',S.orgEdicao).order('criado_em'),sb.from('edicao_cotas').select('*').eq('edicao_id',S.orgEdicao),sb.from('pre_inscricoes').select(PRE_INSCRICAO_COLUNAS).eq('edicao_id',S.orgEdicao).is('inscricao_id',null).order('criado_em')]);
+  if(ins.error||pre.error)throw ins.error||pre.error;
+  if(financeiro)[ins.data,pre.data]=await Promise.all([
+    juntarFinanceiro(ins.data),juntarFinanceiro(pre.data,'cn_financeiro_pre_inscricoes')
+  ]);
   const paths=[...(ins.data||[]).filter(i=>i.comprovante_path).map(i=>i.comprovante_path),...(pre.data||[]).filter(r=>r.comprovante_path).map(r=>r.comprovante_path)];const urls={};
   if(paths.length){const {data:su}=await sb.storage.from('comprovantes').createSignedUrls(paths,600);(su||[]).forEach(x=>{if(x.signedUrl)urls[x.path]=x.signedUrl})}
   const pres=pre.data||[];let marcasLivres=[];
@@ -2252,7 +2313,7 @@ TELAS['org-selecao']=async()=>{
     <p class="sub" style="margin:0 0 8px;font-size:13px">Quando a marca estiver cadastrada com o mesmo nome, confira a identidade da pessoa e confirme o vínculo aqui. O vínculo não é automático.</p>
     <div class="lista-sel">${pres.map(r=>`<div class="sel conf"><div style="flex:1"><div class="nm">${esc(r.nome)}</div><div class="sub" style="margin:2px 0 6px;font-size:13px">${r.segmento_txt?esc(r.segmento_txt)+' · ':''}${tamCurto(r.tamanho)}${r.dia_unico?' · só '+dataBR(r.dia_unico):''}${r.ordem_pagamento?' · '+r.ordem_pagamento+'º a pagar':''}</div>${r.pago?`<span class="status ok">Pago ${r.valor_pago!=null?money(r.valor_pago):''}</span>`:r.pago_sinal?`<span class="status t">Metade paga ${r.valor_pago!=null?money(r.valor_pago):''}</span>`:'<span class="status">Sem pagamento</span>'}</div>
       <div class="row" style="margin-top:10px"><select data-previnc="${r.id}" aria-label="Marca de ${esc(r.nome)}" style="flex:3"><option value="">Vincular a uma marca cadastrada…</option>${marcasLivres.map(m=>`<option value="${m.id}">${esc(m.nome)}</option>`).join('')}</select><button class="mini pri" data-prevok="${r.id}">Vincular</button></div>
-      <div class="row" style="margin-top:8px">${r.comprovante_path&&urls[r.comprovante_path]?`<a class="mini" href="${hrefSeguro(urls[r.comprovante_path])}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;justify-content:center;text-decoration:none">Ver comprovante</a>`:''}<label class="mini" for="cp-${r.id}" style="display:inline-flex;align-items:center;justify-content:center;cursor:pointer">📎 ${r.comprovante_path?'Trocar comprovante':'Anexar comprovante'}</label><input id="cp-${r.id}" type="file" accept="image/*,application/pdf" data-comporg="1" data-pre="${r.id}" hidden></div>
+      ${financeiro?`<div class="row" style="margin-top:8px">${r.comprovante_path&&urls[r.comprovante_path]?`<a class="mini" href="${hrefSeguro(urls[r.comprovante_path])}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;justify-content:center;text-decoration:none">Ver comprovante</a>`:''}<label class="mini" for="cp-${r.id}" style="display:inline-flex;align-items:center;justify-content:center;cursor:pointer">📎 ${r.comprovante_path?'Trocar comprovante':'Anexar comprovante'}</label><input id="cp-${r.id}" type="file" accept="image/*,application/pdf" data-comporg="1" data-pre="${r.id}" hidden></div>`:''}
       <button class="mini" data-prerm="${r.id}" style="border:0;background:none;color:var(--ink-2);padding:0;margin-top:6px;min-height:32px">Tirar da lista</button></div>`).join('')}</div></details>`:'';
   const lista=(ins.data||[]).map((i,k)=>(i._n=k,i)).sort((a,b)=>{const pend=x=>x.status==='recebida'&&!x.decisoes?.decisao;const pa=pend(a),pb=pend(b);if(pa!==pb)return pa?-1:1;return new Date(a.criado_em)-new Date(b.criado_em)||a._n-b._n}),cot=Object.fromEntries((ct.data||[]).map(c=>[c.segmento,c.limite]));
   const conf={};lista.forEach(i=>{if(i.status==='confirmada'){const s=chaveCat(i);conf[s]=(conf[s]||0)+1}});
@@ -2264,7 +2325,7 @@ TELAS['org-selecao']=async()=>{
     const f=S.filtroSel||'todas';
     const T=[['todas',lista.length,'Inscrições'],['novas',nov,'Pra decidir'],['liberar',lb,'Sem pagamento'],['pagas',pg,'Pagamentos']];
     return `<div class="tiles" role="group" aria-label="Filtrar inscrições">${T.map(([k,n,l])=>`<button class="tile" data-fsel="${k}" aria-pressed="${f===k}"><b>${n}</b><span>${l}</span></button>`).join('')}</div>`})()}
-  ${(()=>{const f=resumoFin(lista,e,pres);if(!f.prev&&!f.rec)return '';const pc=f.prev?Math.min(100,f.rec/f.prev*100):0;
+  ${(()=>{if(!financeiro)return '';const f=resumoFin(lista,e,pres);if(!f.prev&&!f.rec)return '';const pc=f.prev?Math.min(100,f.rec/f.prev*100):0;
     const det=()=>{const cf=lista.filter(i=>i.status==='confirmada'&&!i.isento).map(i=>({n:i.marcas?.nome||'—',v:recebidoDe(i,e),st:i.pago?'Total':i.pago_sinal?'Metade':'',id:i.id,pix:i.pagador_nome||'',cv:i.comprovante_valor}));
       const semLer=lista.filter(i=>i.status==='confirmada'&&!i.isento&&i.comprovante_path&&(!(i.comprovantes||[]).length?!i.pagador_nome:i.comprovantes.some(c=>!c.lido))).map(i=>i.id);
       (pres||[]).forEach(r=>cf.push({n:r.nome,v:+r.valor_pago||0,st:'',id:null}));
@@ -2326,15 +2387,18 @@ const mapaEmTeste=ins=>!!ins&&S.mapaTeste===ins.id&&podeAbrirMapaTeste(S.edicao,
 const vagaSelecionadaNoMapa=ins=>mapaEmTeste(ins)?escolhasMapaTeste.get(ins.id):ins.vaga_id;
 
 TELAS['org-inscrito']=async()=>{
-  {const {data:cu}=await sb.from('inscricoes').select('conta_recebimento,edicoes!inner(organizacao_id)').eq('status','confirmada').eq('edicoes.organizacao_id',S.org.id);S.contasUsadas=[...new Set((cu||[]).map(x=>x.conta_recebimento).filter(Boolean))].sort()}
-  const {data:i,error}=await sb.from('inscricoes').select('*, marcas(*), decisoes(decisao), edicoes(*)').eq('id',S.perfilId).single();if(error)throw error;
+  const {data:basica,error}=await sb.from('inscricoes').select(`${INSCRICAO_COLUNAS},marcas(*),decisoes(decisao),edicoes(${EDICAO_COLUNAS})`).eq('id',S.perfilId).single();
+  if(error)throw error;
+  const financeiro=await acessoFinanceiro(basica.edicoes?.organizacao_id);
+  const [i]=financeiro?await juntarFinanceiro([basica]):[basica];
+  S.contasUsadas=i.conta_recebimento?[i.conta_recebimento]:[];
   const m=i.marcas||{},d=i.decisoes?.decisao;
   const [pos,hist,cz,conf]=await Promise.all([
     sb.from('inscricoes').select('id',{count:'exact',head:true}).eq('edicao_id',i.edicao_id).lte('criado_em',i.criado_em),
     sb.from('inscricoes').select('id,edicoes(titulo,data)',{count:'exact'}).eq('marca_id',i.marca_id).eq('status','confirmada').neq('id',i.id),
     sb.from('edicao_cotas').select('limite').eq('edicao_id',i.edicao_id).eq('segmento',temCats()?(i.categoria||'—'):m.segmento).maybeSingle(),
     temCats()?sb.from('inscricoes').select('id',{count:'exact',head:true}).eq('edicao_id',i.edicao_id).eq('status','confirmada').eq('categoria',i.categoria||'—'):sb.from('inscricoes').select('id,marcas!inner(segmento)',{count:'exact',head:true}).eq('edicao_id',i.edicao_id).eq('status','confirmada').eq('marcas.segmento',m.segmento)]);
-  const {data:dvL}=await sb.from('inscricoes').select('id,divide_com,vaga_id,tamanho,dia_unico,valor_combinado,marcas(nome)').eq('edicao_id',i.edicao_id).eq('status','confirmada');S.dvL=dvL||[];S.dvEd=i.edicoes||{};S.dvEu=i;
+  const {data:dvL}=await sb.from('inscricoes').select('id,divide_com,vaga_id,tamanho,dia_unico,marcas(nome)').eq('edicao_id',i.edicao_id).eq('status','confirmada');S.dvL=financeiro?await juntarFinanceiro(dvL):[];S.dvEd=i.edicoes||{};S.dvEu=i;
   let comp='';const compsL=(i.comprovantes||[]).length?i.comprovantes:(i.comprovante_path?[{path:i.comprovante_path}]:[]);let compUrls={};
   if(compsL.length){const {data:us}=await sb.storage.from('comprovantes').createSignedUrls(compsL.map(c=>c.path),600);(us||[]).forEach(x=>{if(x.signedUrl)compUrls[x.path]=x.signedUrl});comp=compUrls[i.comprovante_path]||Object.values(compUrls)[0]||''}
   const ig=(m.instagram||'').replace(/^@/,'').trim(),zap=(m.whatsapp||'').replace(/\D/g,'');
@@ -2361,23 +2425,24 @@ TELAS['org-inscrito']=async()=>{
     <div class="kv"><span>Já participou</span><b>${hist.count?hist.count+(hist.count>1?' edições':' edição'):'Primeira vez'}</b></div>
     <div class="kv"><span>${temCats()?esc(i.categoria||'Sem categoria'):esc(segNome(m.segmento))} confirmados</span><b style="${cheio?'color:var(--tomate)':''}">${nconf}${lim!=null?' de '+lim:''}${cheio?' · completo':''}</b></div>
   </div>
-  ${(()=>{const L=(dvL||[]).filter(x=>x.id!==i.id&&!x.divide_com&&x.divide_com!==i.id),parc=(dvL||[]).filter(x=>x.divide_com===i.id);
+  ${(()=>{if(!financeiro)return '';const L=(dvL||[]).filter(x=>x.id!==i.id&&!x.divide_com&&x.divide_com!==i.id),parc=(dvL||[]).filter(x=>x.divide_com===i.id);
     return `<div class="painel"><b class="secao">Divide o espaço</b><p class="sub" style="margin:2px 0 8px;font-size:13px">Quando duas marcas ficam na mesma vaga. Essa marca usa a vaga da outra e tem todo o resto normal: pagamento, montagem, roleta e avisos.</p>
     ${parc.length?`<p style="margin:0 0 8px">Divide com essa marca: <b>${parc.map(x=>esc(x.marcas?.nome||'')).join(', ')}</b></p>`:''}
     <label for="dv-sel" style="margin-top:0">Essa marca fica na vaga de…</label><select id="dv-sel" data-id="${i.id}"><option value="">Ninguém (tem vaga própria)</option>${L.sort((a,b)=>(a.marcas?.nome||'').localeCompare(b.marcas?.nome||'','pt')).map(x=>`<option value="${x.id}" ${i.divide_com===x.id?'selected':''}>${esc(x.marcas?.nome||'')}${x.vaga_id?'':' (ainda sem vaga)'}</option>`).join('')}</select>${i.divide_com?'<p class="sub" style="margin:4px 0 0;font-size:12px">Ela não escolhe vaga no mapa e não ocupa um espaço a mais na contagem. O valor do espaço fica dividido meio a meio entre as duas (dá pra ajustar no Combinado especial).</p>':''}</div>`})()}
-  ${(()=>{const ed=i.edicoes||{},dias=diasDe(ed),on=S.cbAberto===i.id||combinado(i),pad=precoDe(ed,i.tamanho,i.dia_unico);
+  ${(()=>{if(!financeiro)return '';const ed=i.edicoes||{},dias=diasDe(ed),on=S.cbAberto===i.id||combinado(i),pad=precoDe(ed,i.tamanho,i.dia_unico);
     return `<div class="painel cb"><label class="check" style="margin:0"><input type="checkbox" id="cb-on" data-id="${i.id}" ${on?'checked':''}> <b>Combinado especial</b></label><p class="sub" style="margin:2px 0 0;font-size:13px">Dias ou valor diferentes do padrão, só pra essa marca.</p>
     ${on?`${dias.length>1?`<label style="margin-top:10px">Dias que vem</label><div class="cb-dias">${dias.map(d=>{const x=new Date(d+'T12:00:00');return `<label class="cb-d"><input type="checkbox" data-cbdia="${d}" ${(i.dias_combinados||[]).includes(d)?'checked':''}><span><small>${SEMC[x.getDay()]}</small><b>${x.getDate()}</b></span></label>`}).join('')}</div><p class="sub" style="margin:4px 0 0;font-size:12px">Nenhum marcado = segue o padrão (${i.dia_unico?'só '+dataBR(i.dia_unico):'todos os dias'}).</p>`:''}
     <label for="cb-valor">Valor combinado (R$)</label><input id="cb-valor" class="moeda" inputmode="numeric" placeholder="${pad!=null?'Padrão: '+moedaTxt(pad):'0,00'}" value="${i.valor_combinado!=null?moedaTxt(i.valor_combinado):''}">
     <p class="sub" style="margin:4px 0 0;font-size:12px">Vazio = valor padrão${pad!=null?' ('+money(pad)+')':''}. Vale no "falta pagar", no Recebido e no que a expositora vê.</p>
     <div class="row" style="margin-top:10px"><button class="mini pri" id="cb-salvar" data-id="${i.id}" style="min-height:44px">Salvar combinado</button>${combinado(i)?`<button class="mini" id="cb-tirar" data-id="${i.id}" style="min-height:44px">Voltar ao padrão</button>`:''}</div>`:''}</div>`})()}
-  ${i.status==='confirmada'?`<div class="painel"><b class="secao">Pagamento</b>${compsL.length?`<p style="margin:6px 0 6px">${compsL.length===1?'1 comprovante anexado.':compsL.length+' comprovantes anexados.'}</p><div class="comp-lista">${compsL.map((c,k)=>`<a class="comp-it" href="${hrefSeguro(compUrls[c.path])}" target="_blank" rel="noopener"><b>📎 Comprovante ${k+1}</b><small>${[c.em?new Date(c.em).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'}):'',c.pagador?'Pix de '+esc(c.pagador):'',c.valor!=null?money(c.valor):''].filter(Boolean).join(' · ')||'Toque pra ver'}</small></a>`).join('')}</div>`:'<p class="sub" style="margin:6px 0 10px">Ainda sem comprovante.</p>'}${i.isento?'':`${i.edicoes?.permite_sinal?`<label class="check"><input type="checkbox" data-sinal="${i.id}" ${i.pago_sinal||i.pago?'checked':''} ${i.pago?'disabled':''}> Metade recebida (vaga garantida)</label>`:''}<label class="check"><input type="checkbox" data-pago="${i.id}" ${i.pago?'checked':''}> ${i.edicoes?.permite_sinal?'Pagamento total recebido':'Pagamento recebido'}</label>`}
+  ${financeiro&&i.status==='confirmada'&&i.pago_via_mp?'<div class="painel"><b>Pagamento confirmado pelo Mercado Pago</b></div>':''}
+  ${financeiro&&i.status==='confirmada'&&!i.pago_via_mp?`<div class="painel"><b class="secao">Pagamento</b>${compsL.length?`<p style="margin:6px 0 6px">${compsL.length===1?'1 comprovante anexado.':compsL.length+' comprovantes anexados.'}</p><div class="comp-lista">${compsL.map((c,k)=>`<a class="comp-it" href="${hrefSeguro(compUrls[c.path])}" target="_blank" rel="noopener"><b>📎 Comprovante ${k+1}</b><small>${[c.em?new Date(c.em).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'}):'',c.pagador?'Pix de '+esc(c.pagador):'',c.valor!=null?money(c.valor):''].filter(Boolean).join(' · ')||'Toque pra ver'}</small></a>`).join('')}</div>`:'<p class="sub" style="margin:6px 0 10px">Ainda sem comprovante.</p>'}${i.isento?'':`${i.edicoes?.permite_sinal?`<label class="check"><input type="checkbox" data-sinal="${i.id}" ${i.pago_sinal||i.pago?'checked':''} ${i.pago?'disabled':''}> Metade recebida (vaga garantida)</label>`:''}<label class="check"><input type="checkbox" data-pago="${i.id}" ${i.pago?'checked':''}> ${i.edicoes?.permite_sinal?'Pagamento total recebido':'Pagamento recebido'}</label>`}
     ${comp&&!i.isento?`<div class="pix-box"><label for="pagador" style="margin-top:0">Quem fez o Pix</label><input id="pagador" data-pagador="${i.id}" value="${esc(i.pagador_nome||'')}" placeholder="Nome que aparece no comprovante">
       ${i.comprovante_valor!=null?`<p class="sub" style="margin:4px 0 0;font-size:13px">${compsL.length>1?'Soma dos comprovantes':'Valor no comprovante'}: <b>${money(i.comprovante_valor)}</b>${compsL.length<2&&i.comprovante_data?' · '+esc(i.comprovante_data):''}</p>`:''}
       <button class="mini" data-lercomp="${i.id}" style="width:100%;min-height:42px;margin-top:8px">📄 Ler ${compsL.length>1?'comprovantes':'comprovante'} automaticamente</button><p class="sub" style="margin:4px 0 0;font-size:12px">O app lê o comprovante e preenche o nome de quem pagou. Confira e corrija se precisar.</p></div>`:''}
     <label class="check" style="margin-top:6px"><input type="checkbox" data-isento="${i.id}" ${i.isento?'checked':''}> Não paga (organização ou convidada)</label><p class="sub" style="margin:2px 0 8px;font-size:12px">Fica fora da conta do valor recebido e o mapa fica liberado.</p>
     <label class="btn sec" for="comp-org" style="margin-top:10px;font-weight:600">${comp?'Anexar mais um comprovante':'Anexar comprovante'}</label><input id="comp-org" type="file" accept="image/*,application/pdf" data-ins="${i.id}" data-dono="${i.dono}" data-pagoja="${i.pago?1:''}" data-semauto="${i.edicoes?.permite_sinal?1:''}" hidden>
-    <p class="sub" style="margin:6px 0 0;font-size:12px">Recebeu o comprovante pelo WhatsApp? Anexe aqui. ${i.edicoes?.permite_sinal?'Depois de anexar, marque se foi a metade ou o total.':'Ao anexar, o pagamento já fica marcado como recebido.'}</p></div>`:''}
+    <p class="sub" style="margin:6px 0 0;font-size:12px">Recebeu o comprovante pelo WhatsApp? Anexe aqui para conferência.</p></div>`:''}
   ${i.status==='confirmada'?'':i.status==='encerrada'?`<div class="decisao"><button class="btn sec" data-dec="convidar" data-id="${i.id}">Convidar (abriu vaga)</button></div>`:d==='nao_desta_vez'?'':d==='reserva'?`<div class="decisao"><button class="btn pri" data-dec="confirmada" data-id="${i.id}">Confirmar presença</button></div>`:`<div class="decisao"><button class="btn pri" data-dec="confirmada" data-id="${i.id}">Confirmar presença</button><div class="row" style="margin-top:8px"><button class="mini" data-dec="reserva" data-id="${i.id}" style="min-height:44px">Reserva</button><button class="mini" data-dec="nao_desta_vez" data-id="${i.id}" style="min-height:44px">Não dessa vez</button></div></div>`}`;
 };
 /* leitura automática das vagas na planta */
@@ -2781,7 +2846,12 @@ async function abrirCancelar(e){if(!e?.id)return;
     f.remove();toast(`Edição cancelada. ${r.data||0} inscritos avisados.`);S.edForm=null;S.cancelEd=e.id;go('org-cancel')};
 }
 TELAS['org-cancel']=async()=>{const id=S.cancelEd;if(!id)return TELAS['org-edicoes']();
-  const [{data:e},{data:L}]=await Promise.all([sb.from('edicoes').select('*').eq('id',id).single(),sb.from('inscricoes').select('id,status,cancel_valor,cancel_escolha,cancel_pix,cancel_titular,cancel_escolhido_em,reembolsado_em,credito_destino,marcas(nome,whatsapp)').eq('edicao_id',id).in('status',['recebida','confirmada'])]);
+  const {data:e,error}=await sb.from('edicoes').select(EDICAO_COLUNAS).eq('id',id).single();
+  if(error)throw error;
+  if(!await acessoFinanceiro(e.organizacao_id))return '<button class="mini" data-go="org-edicoes">← Edições</button><p>Acesso financeiro restrito.</p>';
+  const {data:base,error:erroIns}=await sb.from('inscricoes').select('id,status,cancel_escolha,cancel_escolhido_em,reembolsado_em,credito_destino,marcas(nome,whatsapp)').eq('edicao_id',id).in('status',['recebida','confirmada']);
+  if(erroIns)throw erroIns;
+  const L=await juntarFinanceiro(base);
   const dest=null;
   const hoje=new Date().toISOString().slice(0,10),cxM=e?.cancel_modo||'escolha',passou=cxM==='escolha'&&e?.cancel_prazo&&hoje>e.cancel_prazo;
   const pg=(L||[]).filter(i=>+i.cancel_valor>0).sort((a,b)=>(a.marcas?.nome||'').localeCompare(b.marcas?.nome||'','pt'));
@@ -3038,7 +3108,9 @@ function abrirRecorte(src){
 async function apagaEdicao(e){const r=await sb.from('edicoes').delete().eq('id',e.id);if(r.error){toast(erroMsg(r.error));return false}
   if(S.orgEdicao===e.id)S.orgEdicao=null;S.edicoes=null;toast('Edição excluída');go('org-edicoes');return true}
 async function excluirEdicao(e){
-  const {data:ins,error}=await sb.from('inscricoes').select('tamanho,dia_unico,valor_combinado,status,pago,marcas(nome,whatsapp)').eq('edicao_id',e.id).order('criado_em');if(error){toast(erroMsg(error));return}
+  if(!await acessoFinanceiro(e.organizacao_id)){toast('Acesso financeiro restrito');return}
+  const {data:base,error}=await sb.from('inscricoes').select('id,tamanho,dia_unico,status,pago,marcas(nome,whatsapp)').eq('edicao_id',e.id).order('criado_em');if(error){toast(erroMsg(error));return}
+  const ins=await juntarFinanceiro(base);
   const lista=(ins||[]).filter(i=>i.status!=='encerrada');
   if(!lista.length){if(confirm(`Excluir a edição "${nomeEd(e)}" de ${periodo(e)}? Isso não pode ser desfeito.`))await apagaEdicao(e);return}
   const valor=i=>i.pago?(precoIns(e,i)||0):0;const total=lista.reduce((t,i)=>t+valor(i),0);
@@ -3248,7 +3320,7 @@ document.addEventListener('click',async ev=>{
   }
   if(d.equipeSalvar){
     if(!podeGerenciarEquipe())return;const card=b.closest('[data-equipe-permissoes]');if(!card)return;b.disabled=true;
-    const r=await sb.rpc('salvar_permissoes_equipe',{p_org:S.org.id,p_user:d.equipeSalvar,p_editar:card.querySelector('[data-eq-editar]').checked,p_limpar:card.querySelector('[data-eq-limpar]').checked});b.disabled=false;
+    const r=await sb.rpc('cn_salvar_permissoes_equipe',{p_org:S.org.id,p_user:d.equipeSalvar,p_editar:card.querySelector('[data-eq-editar]').checked,p_limpar:card.querySelector('[data-eq-limpar]').checked,p_financas:card.querySelector('[data-eq-financas]').checked});b.disabled=false;
     if(r.error){toast(erroMsg(r.error));return}toast('Permissões salvas');await render();return;
   }
   if(d.equipeRemover){
@@ -3271,10 +3343,10 @@ document.addEventListener('click',async ev=>{
   if(b.id==='push-ligar'){b.disabled=true;let ok=false;try{ok=await assinaPush(true)}catch(e){}b.disabled=false;toast(ok?'Notificações ativadas 🔔':Notification.permission==='denied'?'Notificações bloqueadas nos ajustes do celular':'Não deu pra ativar agora. Tente de novo.');if(ok){try{await sb.rpc('testar_push')}catch{}}const y=window.scrollY;await render();window.scrollTo(0,y);return}
   if(b.id==='push-teste'){b.disabled=true;let ok=false;try{ok=await assinaPush(false)}catch{}if(!ok){b.disabled=false;toast('Não foi possível registrar este aparelho.');return}const r=await sb.rpc('testar_push');b.disabled=false;toast(r.error?erroMsg(r.error):'Teste solicitado. Confira se a notificação chega.');return}
   if(b.id==='push-dispensa'){S.pushDispensado=true;try{localStorage.setItem('pushDisp',String(Date.now()))}catch{}const y=window.scrollY;await render();window.scrollTo(0,y);return}
-  if(d.lercomp){b.disabled=true;const tx0=b.textContent;b.textContent='Lendo… (a 1ª vez demora um pouco)';try{const {data:ins}=await sb.from('inscricoes').select('id,comprovante_path,comprovantes,pagador_nome').eq('id',d.lercomp).single();await sb.from('inscricoes').update({pagador_nome:null}).eq('id',d.lercomp);const x=await lerComprovanteDe({...ins,pagador_nome:null},true);
+  if(d.lercomp){b.disabled=true;const tx0=b.textContent;b.textContent='Lendo… (a 1ª vez demora um pouco)';try{const ins=await financeiroDaInscricao(d.lercomp);if(!ins.comprovante_path)throw new Error('Comprovante indisponível.');await sb.from('inscricoes').update({pagador_nome:null}).eq('id',d.lercomp);const x=await lerComprovanteDe({...ins,pagador_nome:null},true);
       toast(x?.nome?`Pix de ${x.nome}${x.valor!=null?' · '+money(x.valor):''}`:'Não achei o nome. Escreva à mão.')}catch{toast('Não consegui ler esse comprovante')}b.disabled=false;b.textContent=tx0;const y=window.scrollY;await render();window.scrollTo(0,y);return}
   if(b.id==='ler-todos'){const ids=JSON.parse(b.dataset.ids||'[]');if(!ids.length)return;b.disabled=true;let ok=0;
-    for(let k=0;k<ids.length;k++){b.textContent=`Lendo ${k+1} de ${ids.length}…`;try{const {data:ins}=await sb.from('inscricoes').select('id,comprovante_path,comprovantes,pagador_nome').eq('id',ids[k]).single();const x=await lerComprovanteDe(ins,false);if(x?.nome)ok++}catch(e){}}
+    for(let k=0;k<ids.length;k++){b.textContent=`Lendo ${k+1} de ${ids.length}…`;try{const ins=await financeiroDaInscricao(ids[k]);const x=await lerComprovanteDe(ins,false);if(x?.nome)ok++}catch(e){}}
     toast(`Pronto! Achei o nome em ${ok} de ${ids.length}. Confira no extrato.`);const y=window.scrollY;await render();window.scrollTo(0,y);return}
   if(b.id==='rl-ok'){const err=$('#rl-err');err.textContent='';const sim=$('#rl-sim').checked;const it=(S.rlItens||[]).map(x=>({tipo:x.tipo,txt:String(x.txt||'').trim(),qtd:+x.qtd||0}));
     if(sim){if(!it.length){err.textContent='Adicione pelo menos um item.';return}
@@ -3338,7 +3410,7 @@ document.addEventListener('click',async ev=>{
     }
     const r=await sb.rpc('escolher_vaga',{p_inscricao:S.ins.id,p_vaga:d.escolher});if(r.error){toast(erroMsg(r.error));return}
     S.ins.vaga_id=d.escolher;const v=S.vagas.find(x=>x.id===d.escolher);toast(`Vaga ${v?.numero} reservada${S.vagas.some(x=>x.externa)?(v?.externa?' · ao ar livre ☀️':' · área interna'):''}`);render();return}
-  if(b.id==='copiar-pix'){try{await navigator.clipboard.writeText(S.edicao.chave_pix);toast('Chave Pix copiada')}catch{toast('Não deu pra copiar. Segure a chave pra copiar manualmente.')}return}
+  if(b.id==='copiar-pix'){try{const chave=await chavePixAutorizada(S.edicao.id);if(!chave){toast('Chave Pix indisponível.');return}await navigator.clipboard.writeText(chave);toast('Chave Pix copiada')}catch{toast('Não deu pra copiar. Segure a chave pra copiar manualmente.')}return}
   if(b.id==='mt-add'){S.montadores.push({nome:'',cpf:''});desenhaMontadores();return}
   if(d.mtrm){S.montadores.splice(+d.mtrm,1);if(!S.montadores.length)S.montadores.push({nome:'',cpf:''});desenhaMontadores();return}
   if(b.id==='mo-ok'){const err=$('#mo-err');const exige=S.edicao?.exigir_identificacao_montagem!==false,pessoas=exige?S.montadores.filter(p=>p.nome.trim()):[];if(exige&&!pessoas.length){err.textContent='Informe ao menos uma pessoa que vai montar.';return}
@@ -3360,10 +3432,10 @@ document.addEventListener('click',async ev=>{
     if(r.error){err.textContent=erroMsg(r.error);return}S.fb={};S.fbCom='';await carregaPend(S.edicao?.organizacao_id);toast('Obrigada pelo feedback!');const retorno=S.retornoCuradoria;S.retornoCuradoria=null;if(retorno&&retorno.edicaoId===S.edicao?.id){go('edicao');abrirCuradoria(retorno.params,retorno.monta)}else go('inicio');return}
   /* organizadora */
   if(d.editar){S.edForm=d.editar==='nova'?null:S.edicoes.find(x=>x.id===d.editar);go('org-edicao-form');return}
-  if(d.cancelv){S.cancelEd=d.cancelv;go('org-cancel');return}
+  if(d.cancelv){if(!await acessoFinanceiro()){toast('Acesso financeiro restrito');return}S.cancelEd=d.cancelv;go('org-cancel');return}
   if(b.id==='e-cancelar'){abrirCancelar(S.edForm);return}
-  if(b.id==='e-descancel'){if(!confirm('Desfazer o cancelamento? A edição volta ao normal e as escolhas de reembolso/crédito são apagadas.'))return;const r=await sb.rpc('desfazer_cancelamento',{p_edicao:S.edForm.id});if(r.error){toast(erroMsg(r.error));return}toast('Cancelamento desfeito. Reabra as inscrições se precisar.');S.edForm={...S.edForm,cancelada_em:null};render();return}
-  if(d.reemb){const feito=d.feito==='1';if(feito&&!confirm('Confirmar que o reembolso foi feito?'))return;const r=await sb.rpc('marcar_reembolsado',{p_inscricao:d.reemb,p_feito:feito});if(r.error){toast(erroMsg(r.error));return}toast(feito?'Marcado como devolvido':'Desmarcado');await renderMantendo();return}
+  if(b.id==='e-descancel'){if(!await acessoFinanceiro()){toast('Acesso financeiro restrito');return}if(!confirm('Desfazer o cancelamento? A edição volta ao normal e as escolhas de reembolso/crédito são apagadas.'))return;const r=await sb.rpc('desfazer_cancelamento',{p_edicao:S.edForm.id});if(r.error){toast(erroMsg(r.error));return}toast('Cancelamento desfeito. Reabra as inscrições se precisar.');S.edForm={...S.edForm,cancelada_em:null};render();return}
+  if(d.reemb){if(!await acessoFinanceiro()){toast('Acesso financeiro restrito');return}const feito=d.feito==='1';if(feito&&!confirm('Confirmar que o reembolso foi feito?'))return;const r=await sb.rpc('marcar_reembolsado',{p_inscricao:d.reemb,p_feito:feito});if(r.error){toast(erroMsg(r.error));return}toast(feito?'Marcado como devolvido':'Desmarcado');await renderMantendo();return}
   if(d.copiapix){try{await navigator.clipboard.writeText(d.copiapix);toast('Pix copiado')}catch{toast(d.copiapix)}return}
   if(d.selecionar){S.orgEdicao=d.selecionar;if(S.novasEd?.[d.selecionar])S.filtroSel='novas';go('org-selecao');return}
   if(b.id==='e-ok'){const err=$('#e-err');err.textContent='';const data=$('#e-data').value;if(!data){err.textContent='Informe a data.';return}
@@ -3407,10 +3479,10 @@ document.addEventListener('click',async ev=>{
     if($('#e-sinal')?.checked&&!$('#e-gratis')?.checked&&!['#e-p2','#e-p3','#e-pu'].some(id=>moedaNum($(id)?.value||'')>0)){falha('Para cobrar sinal, informe ao menos um preço de vaga.','#e-p2');return}
     for(const c of document.querySelectorAll('[data-cota]')){if(c.value!==''&&(!Number.isInteger(Number(c.value))||Number(c.value)<0)){falha('Os limites por categoria precisam ser números inteiros não negativos.','[data-cota]');return}}
     const pergs=lerPerguntas();if(pergs&&pergs.erro){err.textContent=pergs.erro;return}
-    const reg={...(pergs?{perguntas:pergs}:{}),tipo:$('#e-tipo')?.value||null,gratuita:!!$('#e-gratis')?.checked,titulo:($('#e-tit').value.trim()||S.org.nome).toUpperCase(),endereco:$('#e-end').value.trim()||null,whatsapp_organizacao:$('#e-zap').value.trim()||null,video_estacionamento_url:S.videoForm||null,edital_url:S.editalForm?.url||null,edital_nome:S.editalForm?.nome||null,externa:!!$('#e-externa')?.checked,permite_dia_unico:varios&&!!$('#e-diaun')?.checked&&!!$('#e-dialib')?.value,dia_unico_liberado:$('#e-diaun')?.checked&&$('#e-dialib')?.value?$('#e-dialib').value:null,preco_dia:$('#e-diaun')?.checked&&!$('#e-gratis')?.checked?moedaNum($('#e-pdia').value):null,vagas_dia_unico:$('#e-diaun')?.checked&&$('#e-vdia')?.value!==''?+$('#e-vdia').value:null,data,data_fim:varios&&fimV&&fimV!==data?fimV:null,local:$('#e-local').value.trim(),cidade:$('#e-cidade')?.value.trim()||null,data_montagem:$('#e-dm').value&&$('#e-dm').value!==data?$('#e-dm').value:null,horario_montagem:faixa($('#e-hm1').value,$('#e-hm2').value),horario_feira:faixa($('#e-hf1').value,$('#e-hf2').value),horario_desmontagem:$('#e-hd1').value?'a partir das '+hfmt($('#e-hd1').value):'',preco_2m:$('#e-gratis')?.checked?null:moedaNum($('#e-p2').value),preco_unico:$('#e-gratis')?.checked?null:moedaNum($('#e-pu').value),preco_3m:$('#e-gratis')?.checked?null:moedaNum($('#e-p3').value),valor_estacionamento:moedaNum($('#e-est').value),obs_estacionamento:$('#e-est-obs')?($('#e-est-obs').value.trim()||null):(S.edForm?.obs_estacionamento??null),mapa_id:$('#e-semmapa')?.checked?null:($('#e-mapa').value||null),sem_mapa:!!$('#e-semmapa')?.checked,prazo_escolha_vaga:!$('#e-semmapa')?.checked&&$('#e-mapa')?.value&&prazo?new Date(prazo).toISOString():null,regras:$('#e-regras').value.trim(),link_fotos:$('#e-fotos')?($('#e-fotos').value.trim()||null):(S.edForm?.link_fotos??null),capa_url:S.capaForm||null,chave_pix:$('#e-pix').value.trim()||null,permite_sinal:!$('#e-gratis')?.checked&&!!$('#e-sinal')?.checked,vencimento_restante:$('#e-sinal')?.checked?($('#e-venc')?.value||sugereVenc(data)):null,total_espacos:$('#e-total').value===''?null:+$('#e-total').value,max_3m:$('#e-m3').value===''?null:+$('#e-m3').value,mesas_total:$('#e-mesas').value===''?null:+$('#e-mesas').value,cadeiras_total:$('#e-cads').value===''?null:+$('#e-cads').value,exigir_identificacao_montagem:!!$('#e-ident-mont')?.checked,inscricoes_abertas:$('#e-aberta').checked,abre_inscricoes_em:!$('#e-aberta').checked&&$('#e-abre').value?new Date($('#e-abre').value).toISOString():null};
+    const reg={...(pergs?{perguntas:pergs}:{}),tipo:$('#e-tipo')?.value||null,gratuita:!!$('#e-gratis')?.checked,titulo:($('#e-tit').value.trim()||S.org.nome).toUpperCase(),endereco:$('#e-end').value.trim()||null,whatsapp_organizacao:$('#e-zap').value.trim()||null,video_estacionamento_url:S.videoForm||null,edital_url:S.editalForm?.url||null,edital_nome:S.editalForm?.nome||null,externa:!!$('#e-externa')?.checked,permite_dia_unico:varios&&!!$('#e-diaun')?.checked&&!!$('#e-dialib')?.value,dia_unico_liberado:$('#e-diaun')?.checked&&$('#e-dialib')?.value?$('#e-dialib').value:null,preco_dia:$('#e-diaun')?.checked&&!$('#e-gratis')?.checked?moedaNum($('#e-pdia').value):null,vagas_dia_unico:$('#e-diaun')?.checked&&$('#e-vdia')?.value!==''?+$('#e-vdia').value:null,data,data_fim:varios&&fimV&&fimV!==data?fimV:null,local:$('#e-local').value.trim(),cidade:$('#e-cidade')?.value.trim()||null,data_montagem:$('#e-dm').value&&$('#e-dm').value!==data?$('#e-dm').value:null,horario_montagem:faixa($('#e-hm1').value,$('#e-hm2').value),horario_feira:faixa($('#e-hf1').value,$('#e-hf2').value),horario_desmontagem:$('#e-hd1').value?'a partir das '+hfmt($('#e-hd1').value):'',preco_2m:$('#e-gratis')?.checked?null:moedaNum($('#e-p2').value),preco_unico:$('#e-gratis')?.checked?null:moedaNum($('#e-pu').value),preco_3m:$('#e-gratis')?.checked?null:moedaNum($('#e-p3').value),valor_estacionamento:moedaNum($('#e-est').value),obs_estacionamento:$('#e-est-obs')?($('#e-est-obs').value.trim()||null):(S.edForm?.obs_estacionamento??null),mapa_id:$('#e-semmapa')?.checked?null:($('#e-mapa').value||null),sem_mapa:!!$('#e-semmapa')?.checked,prazo_escolha_vaga:!$('#e-semmapa')?.checked&&$('#e-mapa')?.value&&prazo?new Date(prazo).toISOString():null,regras:$('#e-regras').value.trim(),link_fotos:$('#e-fotos')?($('#e-fotos').value.trim()||null):(S.edForm?.link_fotos??null),capa_url:S.capaForm||null,...($('#e-pix')?{chave_pix:$('#e-pix').value.trim()||null}:{}),permite_sinal:!$('#e-gratis')?.checked&&!!$('#e-sinal')?.checked,vencimento_restante:$('#e-sinal')?.checked?($('#e-venc')?.value||sugereVenc(data)):null,total_espacos:$('#e-total').value===''?null:+$('#e-total').value,max_3m:$('#e-m3').value===''?null:+$('#e-m3').value,mesas_total:$('#e-mesas').value===''?null:+$('#e-mesas').value,cadeiras_total:$('#e-cads').value===''?null:+$('#e-cads').value,exigir_identificacao_montagem:!!$('#e-ident-mont')?.checked,inscricoes_abertas:$('#e-aberta').checked,abre_inscricoes_em:!$('#e-aberta').checked&&$('#e-abre').value?new Date($('#e-abre').value).toISOString():null};
     const acaoSel=$('#e-premio')?.value||'';const acaoNome=acaoSel==='__nova__'?($('#e-acao-nome')?.value||'').trim():acaoSel;if(acaoSel==='__nova__'&&!acaoNome){err.textContent='Informe o nome da ação.';$('#e-acao-nome')?.focus();return}reg.acao_descricao=acaoNome?($('#e-acao-desc')?.value||'').trim()||null:null;reg.roleta=!!acaoNome;reg.premio_nome=acaoNome||null;reg.roleta_limite=reg.roleta?($('#e-rllim')?.value||menosDias(data,2)||null):null;
     {const lg0=($('#e-grupo')?.value||'').trim();if(lg0&&!/^https:\/\/chat\.whatsapp\.com\//i.test(lg0)){err.textContent='O link do grupo precisa começar com https://chat.whatsapp.com/';return}}
-    b.disabled=true;const r=S.edForm?.id?await sb.from('edicoes').update(reg).eq('id',S.edForm.id).select().single():await sb.from('edicoes').insert({...reg,organizacao_id:S.org.id}).select().single();
+    b.disabled=true;const r=S.edForm?.id?await sb.from('edicoes').update(reg).eq('id',S.edForm.id).select(EDICAO_COLUNAS).single():await sb.from('edicoes').insert({...reg,organizacao_id:S.org.id}).select(EDICAO_COLUNAS).single();
     if(r.error){b.disabled=false;err.textContent=erroMsg(r.error);return}
     // Persistir o ID imediatamente: se um passo posterior falhar, Salvar atualiza a mesma edição.
     S.edForm={...(S.edForm||{}),...r.data,id:r.data.id};
@@ -3493,7 +3565,7 @@ document.addEventListener('click',async ev=>{
       r=await up(alvo.id,vid);if(!r.error&&atual&&velha)r=await up(atual.id,velha)}
     b.disabled=false;if(r?.error){toast(erroMsg(r.error));return}toast(b.id==='ov-liberar'?'Vaga liberada':'Mapa atualizado');S.vagaOrg=null;await renderMantendo();return}
   if(d.vercomp){S.irComp=true;go('org-selecao');return}
-  if(d.conferido){const r=await sb.from('inscricoes').update({comprovante_novo:false}).eq('id',d.conferido);if(r.error){toast(erroMsg(r.error));return}toast('Marcado como conferido');await contaComprovantes();const y=window.scrollY;await render();window.scrollTo(0,y);return}
+  if(d.conferido){if(!await acessoFinanceiro()){toast('Acesso financeiro restrito');return}const r=await sb.from('inscricoes').update({comprovante_novo:false}).eq('id',d.conferido);if(r.error){toast(erroMsg(r.error));return}toast('Marcado como conferido');await contaComprovantes();const y=window.scrollY;await render();window.scrollTo(0,y);return}
   if(b.id==='atualizar'){if(b.classList.contains('gira'))return;b.classList.add('gira');S.gAbertos=new Set();await contaComprovantes();await renderMantendo();toast('Tela atualizada');return}
   if(b.id==='mp-export'||b.id==='mp-export-nomes'){b.disabled=true;await exportarMapa(b.id==='mp-export-nomes');b.disabled=false;return}
   if(b.id==='mp-detectar'){b.disabled=true;await criarVagasDaPlanta(false,false);b.disabled=false;return}
@@ -3708,7 +3780,7 @@ document.addEventListener('change',async ev=>{const t=ev.target;
       const r2=await sb.from('pre_inscricoes').update({comprovante_path:path}).eq('id',t.dataset.pre);if(r2.error){toast(erroMsg(r2.error));return}toast('Comprovante anexado');await renderMantendo();return}
     const path=`${t.dataset.dono}/${t.dataset.ins}/org-${Date.now()}-${nm}`;
     const r=await sb.storage.from('comprovantes').upload(path,f,{contentType:f.type||undefined});if(r.error){toast(erroMsg(r.error));return}
-    const r2=await sb.from('inscricoes').update({comprovante_path:path,comprovante_em:new Date().toISOString(),...(t.dataset.semauto?{}:{pago:true})}).eq('id',t.dataset.ins);
+    const r2=await sb.from('inscricoes').update({comprovante_path:path,comprovante_em:new Date().toISOString()}).eq('id',t.dataset.ins);
     if(r2.error){toast(erroMsg(r2.error));return}toast(t.dataset.pagoja||t.dataset.semauto?'Comprovante anexado':'Comprovante anexado e pagamento marcado como recebido');const y=window.scrollY;await render();window.scrollTo(0,y);return}
   if(t.id==='mp-file'){const f=t.files[0];if(!f)return;toast('Enviando planta…');const path=`${S.org.id}/mapas/${S.mapaSel}/${Date.now()}-${f.name.replace(/[^\w.]/g,'_')}`;
     const r=await sb.storage.from('feiras').upload(path,f);if(r.error){toast(erroMsg(r.error));return}
@@ -3730,7 +3802,7 @@ function grafColunas({titulo,itens,nomes,fmt=gNum,desc}){
 function grafRanking({titulo,itens,fmt=gNum}){if(!itens.length)return '';const max=Math.max(1,...itens.map(i=>+i.v||0));
   return `<figure class="graf"><figcaption><b>${esc(titulo)}</b></figcaption><div class="g-rank">${itens.map(i=>`<div class="g-rl" tabindex="0" data-tip="${esc(i.tip||i.rot+': '+fmt(i.v))}"><span class="g-rn">${esc(i.rot)}</span><span class="g-rt"><span class="g-b gs2" style="width:${Math.max(1.5,(+i.v||0)/max*100)}%"></span></span><b>${fmt(i.v)}</b></div>`).join('')}</div></figure>`}
 const kpi=(n,rot,extra='')=>`<div class="tile kpi"><b>${n}</b><span>${rot}</span>${extra?`<small>${extra}</small>`:''}</div>`;
-function resumoOrg(ed,cnt,fin){
+function resumoOrg(ed,cnt,fin,financeiro){
   const eds=ed.filter(e=>e.data).sort((a,b)=>a.data<b.data?-1:1);if(!eds.length)return '';
   const hoje=new Date().toISOString().slice(0,10);const passadas=eds.filter(e=>e.data<=hoje);const ref=passadas.length?passadas[passadas.length-1]:eds[0];const ant=eds[eds.indexOf(ref)-1];
   const c=cnt[ref.id]||{t:0,c:0,p:0},ca=ant?(cnt[ant.id]||{t:0}):null;const dif=ca?c.t-ca.t:null;
@@ -3739,7 +3811,7 @@ function resumoOrg(ed,cnt,fin){
   const gs1=ult.length>=2?grafColunas({titulo:'Inscrições por edição',nomes:['Inscrições','Confirmadas'],desc:'Inscrições e confirmadas nas últimas edições',itens:ult.map(e=>{const k=cnt[e.id]||{t:0,c:0};return {rot:rotEd(e),nomeLongo:nomeEd(e)+' · '+dataBR(e.data),v:k.t,p:k.c,tip:`${nomeEd(e)} · ${dataBR(e.data)}\n${k.t} ${k.t===1?'inscrição':'inscrições'} · ${k.c} ${k.c===1?'confirmada':'confirmadas'}`}})}):'';
   const gs2=ult.some(e=>fin[e.id]?.rec)?grafColunas({titulo:'Recebido por edição',fmt:v=>money(v).replace(',00',''),itens:ult.map(e=>({rot:rotEd(e),nomeLongo:nomeEd(e)+' · '+dataBR(e.data),v:fin[e.id]?.rec||0,tip:`${nomeEd(e)} · ${dataBR(e.data)}\nRecebido ${money(fin[e.id]?.rec||0)}${fin[e.id]?.falta?' · falta '+money(fin[e.id].falta):''}`}))}):'';
   return `<details class="painel presumo" ${S.resumoFechado===false?'open':''} id="resumo-org"><summary><b class="secao" style="margin:0">Resumo</b><span class="sub" style="margin:0;font-size:12px">${esc(nomeEd(ref))} · ${dataBR(ref.data)}</span></summary><div class="resumo-c">
-  <div class="tiles kpis">${kpi(c.t,'Inscrições',dif==null?'':dif===0?'igual à anterior':`${dif>0?'+':''}${dif} que a anterior`)}${kpi(c.c,'Confirmadas',c.t?Math.round(c.c/c.t*100)+'% das inscrições':'')}${kpi(c.p,'Pagas',c.c?`de ${c.c} confirmadas`:'')}${kpi(recT>=10000?'R$ '+(recT/1000).toLocaleString('pt-BR',{maximumFractionDigits:1})+' mil':money(recT).replace(',00',''),'Recebido no total',faltaT?'falta '+money(faltaT).replace(',00',''):'')}</div>
+  <div class="tiles kpis">${kpi(c.t,'Inscrições',dif==null?'':dif===0?'igual à anterior':`${dif>0?'+':''}${dif} que a anterior`)}${kpi(c.c,'Confirmadas',c.t?Math.round(c.c/c.t*100)+'% das inscrições':'')}${kpi(c.p,'Pagas',c.c?`de ${c.c} confirmadas`:'')}${financeiro?kpi(recT>=10000?'R$ '+(recT/1000).toLocaleString('pt-BR',{maximumFractionDigits:1})+' mil':money(recT).replace(',00',''),'Recebido no total',faltaT?'falta '+money(faltaT).replace(',00',''):''):''}</div>
   ${gs1?`<div class="g-par">${gs1}${gs2}</div>`:''}</div></details>`}
 function resumoAdmin(r){
   const meses=(r.por_mes||[]).map(x=>{const d=new Date(x.mes+'-15T12:00:00');return {rot:d.toLocaleDateString('pt-BR',{month:'short'}).replace('.',''),nomeLongo:d.toLocaleDateString('pt-BR',{month:'long',year:'numeric'}),v:x.n,tip:`${d.toLocaleDateString('pt-BR',{month:'long',year:'numeric'})}\n${x.n} ${x.n===1?'inscrição':'inscrições'}`}});
@@ -3816,7 +3888,7 @@ function lerAlvo(){const q=new URLSearchParams(location.search),f=q.get('f'),e=q
 const limpaAlvo=()=>guardaAlvo(null);
 async function abrirAlvoEd(){const id=S.alvo?.e;if(!id){go('feira-pub');return}
   if(!S.marca){toast('Antes, cadastre sua marca. Depois o app volta pro evento.');go('marca');return}
-  const {data:ed}=await sb.from('edicoes').select(`*,organizacoes(${ORGCOLS}),edicao_colabs(status,organizacoes(${ORGCOLS}))`).eq('id',id).maybeSingle();limpaAlvo();
+  const {data:ed}=await sb.from('edicoes').select(`${EDICAO_COLUNAS},organizacoes(${ORGCOLS}),edicao_colabs(status,organizacoes(${ORGCOLS}))`).eq('id',id).maybeSingle();limpaAlvo();
   if(!ed){toast('Essa edição não está mais disponível');go('inicio');return}S.edicao=ed;go('edicao')}
 const situacaoEd=e=>cancelada(e)?['Cancelada','n']:abertaJa(e)?['Inscrições abertas','ok']:agendada(e)?['Abre '+quandoAbre(e),'']:['Em breve','n'];
 TELAS['feira-pub']=async()=>{const a=S.alvo||{};let o=null;
@@ -3860,7 +3932,7 @@ function abrirDivulgar(e){const o=S.org;if(!o)return;const url=e?linkEd(e):linkF
 /* S.colab: {meus: colabs das minhas edições (qualquer status), convites: convites pra meu evento, parcerias: colabs aceitas em edições de outros eventos} */
 async function carregaColabsOrg(idsEd){const oid=S.org?.id;if(!oid){S.colab={meus:[],convites:[],parcerias:[]};return}
   const [m,c]=await Promise.all([idsEd.length?sb.from('edicao_colabs').select(`edicao_id,status,organizacao_id,organizacoes(${ORGCOLS})`).in('edicao_id',idsEd):{data:[]},
-    sb.from('edicao_colabs').select(`edicao_id,status,edicoes(*,organizacoes(${ORGCOLS}))`).eq('organizacao_id',oid).in('status',['convite','aceito'])]);
+    sb.from('edicao_colabs').select(`edicao_id,status,edicoes(${EDICAO_COLUNAS},organizacoes(${ORGCOLS}))`).eq('organizacao_id',oid).in('status',['convite','aceito'])]);
   const minhas=c.data||[];S.colab={meus:m.data||[],convites:minhas.filter(x=>x.status==='convite'&&x.edicoes),parcerias:minhas.filter(x=>x.status==='aceito'&&x.edicoes)}}
 /* nomes dos eventos da colab (dona + parceiras aceitas) */
 function colabOrgs(e){const ac=(e.edicao_colabs||[]).filter(x=>x.status==='aceito'&&x.organizacoes).map(x=>x.organizacoes);if(!ac.length)return null;return [e.organizacoes||S.org,...ac].filter(Boolean)}

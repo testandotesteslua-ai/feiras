@@ -84,10 +84,10 @@ Deno.serve(async (req) => {
     const id = body.inscricao;
     const filter = `?inscricao_id=eq.${id}`;
     const sessionHeaders = { apikey: anonKey, Authorization: authorization };
-    const [ins] = await database(`/rest/v1/inscricoes?id=eq.${id}&select=id,dono,status,isento,pago,pago_sinal,valor_pago,credito_usado,comprovante_path,tamanho,dia_unico,valor_combinado,edicoes(id,organizacao_id,gratuita,cancelada_em,preco_dia,preco_2m,preco_3m,preco_unico)`, { headers: sessionHeaders });
-    if (!ins?.edicoes) return reply({ erro: "Inscrição indisponível." }, 404);
-    const edition = ins.edicoes;
-    const owner = ins.dono === user.id;
+    const [inscricao] = await database(`/rest/v1/inscricoes?id=eq.${id}&select=id,dono,status,isento,pago,pago_sinal,tamanho,dia_unico,edicoes(id,organizacao_id,gratuita,cancelada_em,preco_dia,preco_2m,preco_3m,preco_unico)`, { headers: sessionHeaders });
+    if (!inscricao?.edicoes) return reply({ erro: "Inscrição indisponível." }, 404);
+    const edition = inscricao.edicoes;
+    const owner = inscricao.dono === user.id;
     if (!owner || body.acao === "ativar") {
       const [profile] = await database(`/rest/v1/perfis?id=eq.${user.id}&select=eh_admin`, { headers: sessionHeaders });
       if (body.acao === "ativar" && !profile?.eh_admin) return reply({ erro: "Acesso restrito à administração." }, 403);
@@ -97,6 +97,11 @@ Deno.serve(async (req) => {
       }
     }
     if (body.acao === "pagar" && !owner) return reply({ erro: "Só a pessoa inscrita pode abrir o checkout." }, 403);
+    const [financeiro] = await database("/rest/v1/rpc/cn_financeiro_inscricoes", {
+      method: "POST", headers: sessionHeaders, body: JSON.stringify({ p_ids: [id] }),
+    });
+    if (financeiro?.id !== id || !financeiro.dados) return reply({ erro: "Inscrição indisponível." }, 404);
+    const ins = { ...inscricao, ...financeiro.dados };
 
     let [row] = await database(payments + filter);
     const value = amountFor(ins, edition);
