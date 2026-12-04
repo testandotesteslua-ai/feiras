@@ -6,6 +6,8 @@ const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const anon = Deno.env.get("SUPABASE_ANON_KEY")!;
 const clientId = Deno.env.get("MERCADO_PAGO_CLIENT_ID");
 const clientSecret = Deno.env.get("MERCADO_PAGO_CLIENT_SECRET");
+const marketplaceClientId = "6655504327390144";
+const marketplaceClientSecret = Deno.env.get("MERCADO_PAGO_MARKETPLACE_CLIENT_SECRET");
 const mercadoPago = "https://api.mercadopago.com";
 const attempts = "/rest/v1/mp_oauth_tentativas_teste";
 const connections = "/rest/v1/mp_conexoes_teste";
@@ -97,16 +99,17 @@ async function receive(url: URL) {
   });
   if (!attempt || !await canConnect(attempt.user_id, attempt.organizacao_id)) return back("invalida");
   if (!code || url.searchParams.has("error")) return back("cancelada");
-  if (!clientId || !clientSecret) return back("configuracao");
-
   const sandbox = attempt.organizacao_id === pilotOrganization;
+  const oauthClientId = sandbox ? marketplaceClientId : clientId;
+  const oauthClientSecret = sandbox ? marketplaceClientSecret : clientSecret;
+  if (!oauthClientId || !oauthClientSecret || !clientSecret) return back("configuracao");
   const connectionFilter = "?organizacao_id=eq." + attempt.organizacao_id;
   const [current] = sandbox ? await database(connections + connectionFilter + "&select=vendedor_id") : [];
   const token = await requestJson(mercadoPago + "/oauth/token", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      client_id: clientId, client_secret: clientSecret, grant_type: "authorization_code",
+      client_id: oauthClientId, client_secret: oauthClientSecret, grant_type: "authorization_code",
       code, redirect_uri: callback, test_token: "false",
     }),
   });
@@ -170,6 +173,7 @@ function readWebhookSecret(name: string) {
 // Registrations in this function use only the verified pilot seller. A notification may
 // be signed by the application that issued the preference or by the dashboard simulator.
 const webhookSecrets = [
+  readWebhookSecret("MERCADO_PAGO_MARKETPLACE_WEBHOOK_SECRET"),
   readWebhookSecret("MERCADO_PAGO_CHECKOUT_SOURCE_WEBHOOK_SECRET"),
   readWebhookSecret("MERCADO_PAGO_CHECKOUT_WEBHOOK_SECRET"),
   readWebhookSecret("MERCADO_PAGO_WEBHOOK_TEST_SECRET"),
@@ -531,9 +535,13 @@ async function operate(req: Request) {
     return json({ erro: "Dados do teste inválidos." }, 400);
   }
   if (!await canConnect(user.id, org)) return json({ erro: "Disponível à proprietária da organização ativa." }, 403);
-  if (!clientId || !clientSecret) return json({ erro: "Client ID ou Client Secret ainda ausente no Supabase." }, 503);
   const filter = "?organizacao_id=eq." + org;
   if (body.acao === "conectar") {
+    const oauthClientId = org === pilotOrganization ? marketplaceClientId : clientId;
+    const oauthClientSecret = org === pilotOrganization ? marketplaceClientSecret : clientSecret;
+    if (!oauthClientId || !oauthClientSecret || !clientSecret) {
+      return json({ erro: "Credenciais OAuth ainda ausentes no Supabase." }, 503);
+    }
     const state = crypto.randomUUID() + crypto.randomUUID();
     await database(attempts + "?on_conflict=organizacao_id", {
       method: "POST", headers: { Prefer: "resolution=merge-duplicates" },
@@ -544,7 +552,7 @@ async function operate(req: Request) {
     });
     const url = new URL("https://auth.mercadopago.com.br/authorization");
     url.search = new URLSearchParams({
-      client_id: clientId, response_type: "code", platform_id: "mp", redirect_uri: callback, state,
+      client_id: oauthClientId, response_type: "code", platform_id: "mp", redirect_uri: callback, state,
     }).toString();
     return json({ autorizacao: url.href });
   }
