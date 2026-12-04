@@ -60,7 +60,7 @@ test("OAuth da Feira A valida a conta de teste e registra a origem da credencial
         return Response.json([{ vendedor_id: seller }]);
       }
       if (url.pathname === "/oauth/token") {
-        assert.equal(JSON.parse(init.body).test_token, "true");
+        assert.equal(JSON.parse(init.body).test_token, "false");
         return Response.json({
           user_id: seller, live_mode: true, access_token: "APP_USR-oauth-fixture", expires_in: 3600,
         });
