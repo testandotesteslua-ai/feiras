@@ -28,6 +28,7 @@ globalThis.Deno = {
     SUPABASE_URL: "https://supabase.invalid",
     MERCADO_PAGO_CLIENT_ID: "fixture-client",
     MERCADO_PAGO_CLIENT_SECRET: "fixture-secret",
+    MERCADO_PAGO_MARKETPLACE_CLIENT_SECRET: "fixture-marketplace-secret",
     MERCADO_PAGO_TEST_ACCESS_TOKEN: "TEST-fixture",
     MERCADO_PAGO_CHECKOUT_SOURCE_WEBHOOK_SECRET: sourceSignatureKey,
     MERCADO_PAGO_CHECKOUT_WEBHOOK_SECRET: signatureKey,
@@ -60,7 +61,10 @@ test("OAuth da Feira A valida a conta de teste e registra a origem da credencial
         return Response.json([{ vendedor_id: seller }]);
       }
       if (url.pathname === "/oauth/token") {
-        assert.equal(JSON.parse(init.body).test_token, "true");
+        const request = JSON.parse(init.body);
+        assert.equal(request.test_token, "false");
+        assert.equal(request.client_id, "6655504327390144");
+        assert.equal(request.client_secret, "fixture-marketplace-secret");
         return Response.json({
           user_id: seller, live_mode: true, access_token: "APP_USR-oauth-fixture", expires_in: 3600,
         });
