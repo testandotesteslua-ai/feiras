@@ -56,3 +56,31 @@ create policy "montagem: dono ou equipe" on public.montagem for all to authentic
     select 1 from public.inscricoes i where i.id=montagem.inscricao_id and i.dono=(select auth.uid())))
   with check (public.is_membro(public.org_da_inscricao(inscricao_id)) or exists(
     select 1 from public.inscricoes i where i.id=montagem.inscricao_id and i.dono=(select auth.uid())));
+
+-- Módulos locais para os testes de mapas, suporte e CPF.
+create role service_role nologin bypassrls;
+alter table public.organizacoes add column nome text;
+alter table public.edicoes add column mapa_id uuid, add column total_espacos integer,
+  add column max_3m integer, add column vagas_dia_unico integer;
+alter table public.inscricoes add column status text, add column tamanho text,
+  add column divide_com uuid, add column dia_unico date, add column marca_id uuid;
+create table public.mapas(id uuid primary key, areas jsonb not null);
+create table public.mapa_vagas(id uuid primary key, mapa_id uuid, numero integer, tamanho text);
+create table public.edicao_vagas_bloqueadas(edicao_id uuid, vaga_id uuid);
+create table public.marcas(id uuid primary key, nome text, segmento text);
+create table public.montadores(id uuid primary key, inscricao_id uuid references public.inscricoes(id), nome text, cpf text);
+alter table public.montadores enable row level security;
+create policy "montadores visíveis para operações de montagem" on public.montadores for select to authenticated
+  using (public.is_membro(public.org_da_inscricao(inscricao_id)) or exists(
+    select 1 from public.inscricoes i where i.id=montadores.inscricao_id and i.dono=(select auth.uid())
+  ));
+grant select on public.montadores to authenticated;
+
+create table public.cn_chamados(
+  id uuid primary key default gen_random_uuid(),
+  autor_id uuid, tipo text, assunto text, descricao text, categoria text, perfil_origem text
+);
+create table public.cn_visitantes(
+  chamado_id uuid primary key references public.cn_chamados(id),
+  nome text, email text, token_hash bytea not null unique, criado_em timestamptz default now()
+);

@@ -28,8 +28,8 @@ const checks = [
   },
   {
     name: 'Consultas das tabelas com colunas privadas usam projeções explícitas',
-    ok: !/\.from\(['"](?:edicoes|inscricoes|pre_inscricoes)['"]\)(?:(?!\.from\(|\.select\()[^\n])*\.select\((?:['"`]\s*\*|\s*\))/.test(html) &&
-      !/edicoes\(\s*\*/.test(html),
+    ok: !/\.from\(['"](?:edicoes|inscricoes|pre_inscricoes|montadores)['"]\)(?:(?!\.from\(|\.select\()[^\n])*\.select\((?:['"`]\s*\*|\s*\))/.test(html) &&
+      !/edicoes\(\s*\*/.test(html) && !/montadores\([^)]*\bcpf\b/.test(html),
   },
   {
     name: 'Não embutir service_role JWT no cliente',

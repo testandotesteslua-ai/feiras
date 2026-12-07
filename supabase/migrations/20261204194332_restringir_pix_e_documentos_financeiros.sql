@@ -1,7 +1,9 @@
 -- Aplicar somente depois de publicar o frontend e a Edge Function legada
 -- que já usam as projeções compatíveis com esta migration.
 -- Mantém RLS e as permissões de tabelas para papéis de serviço intactas.
-revoke select on public.edicoes, public.inscricoes, public.pre_inscricoes from public, anon, authenticated;
+revoke select on public.edicoes, public.inscricoes, public.pre_inscricoes, public.montadores from public, anon, authenticated;
+revoke select (cpf) on public.montadores from public, anon, authenticated;
+grant select (id, inscricao_id, nome) on public.montadores to authenticated;
 revoke select (chave_pix) on public.edicoes from public, anon, authenticated;
 revoke select (
   valor_pago, valor_combinado, conta_recebimento, comprovante_path, comprovante_em,
@@ -88,8 +90,9 @@ language plpgsql set search_path = ''
 as $$
 begin
   if current_user in ('anon','authenticated') and (
-    (tg_op = 'INSERT' and new.pode_financas)
-    or (tg_op = 'UPDATE' and old.pode_financas is distinct from new.pode_financas)
+    (tg_op = 'INSERT' and (new.pode_financas or new.pode_ver_cpf_montagem))
+    or (tg_op = 'UPDATE' and row(old.pode_financas,old.pode_ver_cpf_montagem)
+      is distinct from row(new.pode_financas,new.pode_ver_cpf_montagem))
   ) then
     raise exception 'Use a gestão autorizada de equipe' using errcode = '42501';
   end if;
@@ -97,7 +100,7 @@ begin
 end;
 $$;
 create trigger cn_proteger_permissao_financeira
-  before insert or update of pode_financas on public.membros_organizacao
+  before insert or update of pode_financas, pode_ver_cpf_montagem on public.membros_organizacao
   for each row execute function public.cn_proteger_permissao_financeira();
 
 create function public.cn_proteger_campos_financeiros()
@@ -341,4 +344,3 @@ begin
  if not exists (select 1 from public.marcas m where m.id=p_marca and public.norm_nome(m.nome)=public.norm_nome(r.nome)) then raise exception 'Confira o nome cadastrado da marca antes de vincular'; end if;
  return public._vincular_pre(p_pre,p_marca);
 end $function$;
-

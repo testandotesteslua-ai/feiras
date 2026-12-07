@@ -40,7 +40,8 @@ function addFixtureColumns(){
       comprovante_valor:'numeric',comprovante_data:'text',pagador_nome:'text',
       cancel_escolha:'text',cancel_pix:'text',cancel_titular:'text',cancel_escolhido_em:'timestamptz',
     },
-    pre_inscricoes:{valor_pago:'numeric',comprovante_path:'text'}
+    pre_inscricoes:{valor_pago:'numeric',comprovante_path:'text'},
+    montadores:{}
   };
   for(const match of restringir.matchAll(/grant select \(([^)]+)\) on public\.(\w+) to /g)){
     for(const field of match[1].split(',').map(s=>s.trim()))columns[match[2]][field]??='text';
@@ -54,7 +55,6 @@ try{
   run(names.db,['-e','POSTGRES_PASSWORD='+password],'postgres:17-alpine');
   await waitFor(()=>docker(['exec',names.db,'pg_isready','-h','127.0.0.1','-U','postgres']).includes('accepting'),'Postgres');
   sql(read('scripts/fixtures/isolamento.sql')+`
-    create role service_role nologin bypassrls;
     create role authenticator login password '${password}';
     grant anon,authenticated,service_role to authenticator;
     create or replace function auth.uid() returns uuid language sql stable as $$
@@ -92,7 +92,6 @@ try{
   const equipe=read('supabase/migrations/20261125171407_permissoes_individuais_dados_equipe.sql');
   sql(equipe.slice(0,equipe.indexOf('alter policy'))+`
     create table public.pre_inscricoes(id uuid primary key, edicao_id uuid not null);
-    create table public.marcas(id uuid primary key,nome text);
     create table public.mp_checkout_inscricoes(inscricao_id uuid primary key,situacao text);
     create table public.reembolso_controle(inscricao_id uuid primary key,status text,atualizado_em timestamptz,atualizado_por uuid);
     create schema storage;
@@ -119,6 +118,15 @@ try{
       using (public.equipe_pode(public.org_da_edicao(edicao_id),'editar_dados'))
       with check (public.equipe_pode(public.org_da_edicao(edicao_id),'editar_dados'));
   `+addFixtureColumns());
+for(const migration of [
+  '20261130175944_cn_comercial_catalogo_v1.sql',
+  '20261130180302_cn_comercial_assinaturas_creditos_v1.sql',
+  '20261130233927_cn_comercial_precificacao_e_fundadores.sql',
+  '20261130233928_cn_comercial_cobranca_homologacao.sql',
+  '20261130235520_cn_comercial_pedido_personalizado_e_cotacao.sql',
+]){
+  sql(read('supabase/historico-remoto/'+migration));
+}
   sql(read('supabase/migrations/20261204180937_seguranca_permissoes_montagem_e_financas.sql'));
   sql(preparar);
   sql(restringir);
@@ -192,7 +200,7 @@ try{
     data:{id:6,bucket_id:'comprovantes',name:`${uid('expositora-a')}/${ia}/equipe-fixture.pdf`}})).status>=400);
   assert.deepEqual((await fin('dona-b')).data.map(x=>x.id),[ib]);
   assert.deepEqual((await fin('admin')).data.map(x=>x.id).sort(),[ia,ib]);
-  const parametros={p_org:a,p_user:uid('financeiro'),p_editar:true,p_limpar:false,p_financas:true};
+  const parametros={p_org:a,p_user:uid('financeiro'),p_editar:true,p_limpar:false,p_financas:true,p_cpf_montagem:false};
   assert.ok((await rpc('equipe','cn_salvar_permissoes_equipe',parametros)).status>=400);
   assert.ok((await rpc('dona-b','cn_salvar_permissoes_equipe',parametros)).status>=400);
   assert.equal((await rpc('dona-a','cn_salvar_permissoes_equipe',{...parametros,p_editar:false})).status,204);

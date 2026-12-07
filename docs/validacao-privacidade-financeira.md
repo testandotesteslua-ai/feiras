@@ -28,3 +28,17 @@ Complemento da [auditoria de segurança](auditoria-seguranca-etapa-01.md). A API
 ## Retirada do fluxo manual
 
 Antes de retirar Pix manual e comprovantes como alternativas no Cola Nessa, validar com a aplicação de produção a criação e conciliação da cobrança, a confirmação com e sem retorno ao app, pendência, recusa, cancelamento, estorno, reembolso e retorno à inscrição. Depois, retirar primeiro os novos envios e a configuração manual das edições ativas, mantendo acesso restrito ao histórico conforme a política de retenção. Esse passo não depende de comissão nas inscrições e não altera a cobrança de planos do organizador.
+
+## Complemento de 07/12/2026
+
+As mudanças foram incorporadas às três migrations pendentes, mantendo os mesmos identificadores.
+
+| Verificação | Resultado local |
+| --- | --- |
+| Visibilidade de edições | `disponibilidade_tamanhos`, `ocupacao_areas` e `vaga_numero_ed` preservam a consulta de edições públicas e seguem a visibilidade de membros para edições de organizações inativas. O teste cobre visitante, expositor, proprietárias de organizações distintas e a identificação permitida. |
+| CPF de montagem | A leitura direta é removida da coluna. Nome e vínculo continuam disponíveis conforme RLS. A RPC retorna CPF à titular da inscrição, à proprietária, à administração ou à equipe com a permissão explícita **Consultar CPF para a montagem** na organização correta. Os testes distinguem a permissão de editar ou limpar dados da permissão de consultar CPF. |
+| Suporte público | Mais de 30 chamados existentes não bloqueiam outro remetente. Permanece o limite de três chamadas por e-mail normalizado em uma hora, com bloqueio transacional por e-mail. O código do chamado é entregue uma vez e guardado como hash. O controle por e-mail precisa de uma camada adicional de proteção contra volume distribuído; ele não verifica a posse do endereço. |
+| Cancelamento | A rotina passa a desligar a renovação local quando ativa ou inadimplente, inclusive com renovação automática marcada, preservando o estado do período. A segunda solicitação é idempotente. Estados pendente e encerrado permanecem como estavam. O banco oficial retornou zero assinaturas com renovação automática. Esta funcionalidade não foi testada contra uma assinatura recorrente externa. |
+| RPCs comerciais | A fixture aplica as rotinas comerciais do histórico. O teste verifica preço adulterado, parâmetros fora da grade, organização alheia, repetição idempotente, acesso direto a pedidos e créditos, tentativa de liquidar com papel de cliente e confirmação divergente pelo serviço. Uma confirmação válida credita somente a quantidade da oferta e uma repetição não duplica os créditos. |
+
+O total da suíte em memória e das Edge Functions com serviços simulados passou de 21 para 28 testes. O teste com GoTrue e PostgREST do ciclo anterior foi adaptado à assinatura nova, com reexecução integrada pendente neste ciclo. O projeto oficial só recebeu consultas de metadados. O ponto de reversão local contém definições anteriores, grants, políticas, gatilhos e histórico, sem dados. O backup completo do banco, primeiro passo da ativação autorizada, ainda precisa de um backup verificável ou acesso de dump por conexão protegida. Nenhuma migration, deploy, merge ou nova base remota foi executada nesta rodada.
