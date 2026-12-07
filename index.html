@@ -2214,6 +2214,7 @@ TELAS['org-edicao-form']=async()=>{
   <label for="e-regras">Regras do local</label><textarea id="e-regras">${v('regras')}</textarea>
   ${terminou?`<label for="e-fotos">Link das fotos do evento</label><input id="e-fotos" type="url" inputmode="url" value="${v('link_fotos')}" placeholder="https://drive.google.com/..."><p class="sub" style="margin:4px 0 0;font-size:12px">Quando salvar, os expositores dessa edição veem o botão "Ver fotos do evento".</p>`:`<p class="sub" style="margin:14px 0 0;font-size:13px">O campo do link das fotos aparece aqui depois que a edição terminar, pra quando as fotos estiverem tratadas.</p>`}
   <h2 style="font-size:17px;margin:20px 0 0">Inscrições</h2>
+${e.id?'':'<p class="sub">Abra ou agende as inscrições para publicar a edição. Se deixar os dois campos vazios, a edição fica como rascunho e não usa créditos.</p>'}
   <label class="check" style="margin-top:10px"><input type="checkbox" id="e-aberta" ${e.inscricoes_abertas?'checked':''}> Abertas agora</label>
   <label for="e-abre">Ou abrir automaticamente em</label><input id="e-abre" type="datetime-local" value="${e.abre_inscricoes_em?new Date(new Date(e.abre_inscricoes_em).getTime()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,16):''}">
   <p class="sub" style="margin:4px 0 0;font-size:12px">Deixe a edição pronta e escolha dia e hora: as inscrições abrem sozinhas. Os expositores já veem a edição com a data de abertura.</p></div>
@@ -3412,11 +3413,20 @@ document.addEventListener('click',async ev=>{
   if(b.id==='e-del'){b.disabled=true;await excluirEdicao(S.edForm);b.disabled=false;return}
   if(d.fsel){S.filtroSel=d.fsel;const y=window.scrollY;await render();window.scrollTo(0,y);return}
   if(d.mudar){S.mudar=d.mudar;const y=window.scrollY;await render();window.scrollTo(0,y);return}
-  if(d.dec){S.mudar=null;const id=d.id,dec=d.dec;
-    if(dec==='convidar'){const r=await sb.from('inscricoes').update({status:'recebida'}).eq('id',id);if(r.error){toast(erroMsg(r.error));return}await sb.from('decisoes').delete().eq('inscricao_id',id);toast('Convite reaberto: a inscrição volta pra fila');render();return}
-    const r0=await sb.from('inscricoes').update({status:dec==='confirmada'?'confirmada':'recebida'}).eq('id',id);if(r0.error){toast(erroMsg(r0.error));return}
-    const r=await sb.from('decisoes').upsert({inscricao_id:id,decisao:dec,atualizado_em:new Date().toISOString()});if(r.error){toast(erroMsg(r.error));return}
-    toast(dec==='confirmada'?'Presença confirmada':dec==='reserva'?'Guardado na sua reserva':'Marcado como não dessa vez');await contaComprovantes();render();return}
+  if(d.dec){
+    const dec=d.dec;
+    b.disabled=true;
+    let r;
+    for(let tentativa=0;tentativa<4;tentativa++){
+      r=await sb.rpc('cn_comercial_decidir_inscricao',{p_inscricao:d.id,p_decisao:dec});
+      if(r.error?.code!=='55P03'||tentativa===3)break;
+      await new Promise(resolve=>setTimeout(resolve,150+Math.random()*200));
+    }
+    b.disabled=false;
+    if(r.error){toast(r.error.code==='55P03'?'Outra alteração está sendo salva nesta edição. Tente de novo.':erroMsg(r.error));return}
+    S.mudar=null;
+    toast(dec==='confirmada'?'Presença confirmada':dec==='reserva'?'Guardado na sua reserva':dec==='convidar'?'Convite reaberto: a inscrição volta pra fila':'Marcado como não dessa vez');
+    await contaComprovantes();render();return}
   if(b.id==='encerrar'){if(!confirm('Encerrar a seleção? As inscrições fecham e quem não foi confirmado recebe a mensagem de vagas preenchidas.'))return;const r=await sb.rpc('encerrar_selecao',{p_edicao:S.orgEdicao});if(r.error){toast(erroMsg(r.error));return}S.edicoes=null;toast('Seleção encerrada');render();return}
   if(b.id==='mp-novo'){const nome=$('#mp-nome').value.trim();if(!nome){toast('Dê um nome pro mapa');return}const r=await sb.from('mapas').insert({nome,organizacao_id:S.org.id}).select().single();if(r.error){toast(erroMsg(r.error));return}S.mapaSel=r.data.id;S.mapaEdit=true;render();toast('Mapa criado. Agora suba a imagem da planta.');return}
   if(d.vsel){ev.stopPropagation();S.vagaSel=S.vagaSel===d.vsel?null:d.vsel;desenhaEditor();return}
