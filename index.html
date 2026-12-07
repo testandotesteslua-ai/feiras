@@ -2239,7 +2239,7 @@ TELAS['org-selecao']=async()=>{
       <div class="row" style="margin-top:10px"><select data-previnc="${r.id}" aria-label="Marca de ${esc(r.nome)}" style="flex:3"><option value="">Vincular a uma marca cadastrada…</option>${marcasLivres.map(m=>`<option value="${m.id}">${esc(m.nome)}</option>`).join('')}</select><button class="mini pri" data-prevok="${r.id}">Vincular</button></div>
       <div class="row" style="margin-top:8px">${r.comprovante_path&&urls[r.comprovante_path]?`<a class="mini" href="${hrefSeguro(urls[r.comprovante_path])}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;justify-content:center;text-decoration:none">Ver comprovante</a>`:''}<label class="mini" for="cp-${r.id}" style="display:inline-flex;align-items:center;justify-content:center;cursor:pointer">📎 ${r.comprovante_path?'Trocar comprovante':'Anexar comprovante'}</label><input id="cp-${r.id}" type="file" accept="image/*,application/pdf" data-comporg="1" data-pre="${r.id}" hidden></div>
       <button class="mini" data-prerm="${r.id}" style="border:0;background:none;color:var(--ink-2);padding:0;margin-top:6px;min-height:32px">Tirar da lista</button></div>`).join('')}</div></details>`:'';
-  const lista=(ins.data||[]).map((i,k)=>(i._n=k,i)).sort((a,b)=>{const pend=x=>x.status==='recebida'&&!x.decisoes?.decisao;const pa=pend(a),pb=pend(b);if(pa!==pb)return pa?-1:1;return new Date(a.criado_em)-new Date(b.criado_em)||a._n-b._n}),cot=Object.fromEntries((ct.data||[]).map(c=>[c.segmento,c.limite]));
+  const lista=(ins.data||[]).slice().sort((a,b)=>{const pend=x=>x.status==='recebida'&&!x.decisoes?.decisao;const pa=pend(a),pb=pend(b);if(pa!==pb)return pa?-1:1;return new Date(a.criado_em)-new Date(b.criado_em)||a.id.localeCompare(b.id)}),cot=Object.fromEntries((ct.data||[]).map(c=>[c.segmento,c.limite]));
   const conf={};lista.forEach(i=>{if(i.status==='confirmada'){const s=chaveCat(i);conf[s]=(conf[s]||0)+1}});
   const total=lista.filter(i=>i.status==='confirmada').length;
   const segsUsados=listaCats().filter(s=>(cot[s.slug]!=null&&cot[s.slug]>0)||conf[s.slug]);
@@ -3479,13 +3479,11 @@ document.addEventListener('click',async ev=>{
   if(d.orgvaga){S.vagaOrg=S.vagaOrg===d.orgvaga?null:d.orgvaga;desenhaVisualizacao();if(S.vagaOrg)setTimeout(()=>$('#org-vaga')?.scrollIntoView({behavior:'smooth',block:'nearest'}),50);return}
   if(b.hasAttribute('data-orgvagafecha')){S.vagaOrg=null;desenhaVisualizacao();return}
   if(b.id==='ov-liberar'||b.id==='ov-salvar'){const vid=S.vagaOrg,L=S.insEdMapa||[];const atual=L.find(x=>x.vaga===vid);
-    const up=(id,vg)=>sb.from('inscricoes').update({vaga_id:vg}).eq('id',id);b.disabled=true;let r;
-    if(b.id==='ov-liberar'){if(!atual){b.disabled=false;return}if(!confirm(`Tirar ${atual.nome} da vaga? A vaga fica vazia.`)){b.disabled=false;return}r=await up(atual.id,null)}
-    else{const alvo=L.find(x=>x.id===$('#ov-marca').value);if(!alvo){b.disabled=false;toast('Escolha a marca');return}
-      {const vv=S.vagasEd.find(x=>x.id===vid);if(vv?.tamanho&&/^[23]m$/.test(alvo.tam||'')&&vv.tamanho!==alvo.tam&&!confirm(`${alvo.nome} é de ${alvo.tam.replace('m',' m')} e essa vaga é de ${vv.tamanho.replace('m',' m')}. Colocar mesmo assim?`)){b.disabled=false;return}}
-      if(alvo.tam==='3m'&&S.vagasEd.find(x=>x.id===vid)?.so_2m&&!confirm(`${alvo.nome} é de 3 m e essa vaga é só pra 2 m. Colocar mesmo assim?`)){b.disabled=false;return}
-      const velha=alvo.vaga;if(atual){r=await up(atual.id,null);if(r.error){b.disabled=false;toast(erroMsg(r.error));return}}
-      r=await up(alvo.id,vid);if(!r.error&&atual&&velha)r=await up(atual.id,velha)}
+    const liberar=b.id==='ov-liberar',alvo=liberar?null:L.find(x=>x.id===$('#ov-marca').value);
+    if(liberar&&(!atual||!confirm(`Tirar ${atual.nome} da vaga? A vaga fica vazia.`)))return;
+    if(!liberar&&!alvo){toast('Escolha a marca');return}
+    b.disabled=true;
+    const r=await sb.rpc('cn_vaga_organizar',{p_edicao:S.mapaEdSel,p_vaga:vid,p_inscricao:alvo?.id||null,p_ocupante_esperado:atual?.id||null});
     b.disabled=false;if(r?.error){toast(erroMsg(r.error));return}toast(b.id==='ov-liberar'?'Vaga liberada':'Mapa atualizado');S.vagaOrg=null;await renderMantendo();return}
   if(d.vercomp){S.irComp=true;go('org-selecao');return}
   if(d.conferido){const r=await sb.from('inscricoes').update({comprovante_novo:false}).eq('id',d.conferido);if(r.error){toast(erroMsg(r.error));return}toast('Marcado como conferido');await contaComprovantes();const y=window.scrollY;await render();window.scrollTo(0,y);return}

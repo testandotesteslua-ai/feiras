@@ -11,6 +11,8 @@ const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const migrationName = readdirSync(new URL('../supabase/migrations/', import.meta.url))
   .find((name) => name.endsWith('_integrar_creditos_edicoes_inscricoes.sql'));
 const migration = read('../supabase/migrations/' + migrationName);
+const seatsMigrationName = readdirSync(new URL('../supabase/migrations/', import.meta.url))
+  .find((name) => name.endsWith('_serializar_inscricoes_e_vagas.sql'));
 const historic = readdirSync(new URL('../supabase/historico-remoto/', import.meta.url))
   .filter((name) => name.includes('_cn_comercial_')).sort();
 const today = "(clock_timestamp() at time zone 'America/Sao_Paulo')::date";
@@ -69,8 +71,9 @@ before(async () => {
     }
   }
   db(read('./fixtures/comercial-edicoes.sql'));
+  db(read('./fixtures/vagas-rotinas.sql'));
   for (const name of historic) db(read('../supabase/historico-remoto/' + name));
-  for (let org = 1; org <= 9; org++) {
+  for (let org = 1; org <= 15; org++) {
     db(`insert into public.organizacoes values (${sqlId(org)},'${org === 5 ? 'pendente' : 'ativa'}');
       insert into public.membros_organizacao values (${sqlId(org)},${sqlId(org + 20)},'dona',false);`);
   }
@@ -78,6 +81,7 @@ before(async () => {
     (${sqlId(1)},${sqlId(71)},'equipe',true);
     ${ed(10, 1, { open: true })}`);
   db(migration);
+  db(read('../supabase/migrations/' + seatsMigrationName));
 });
 
 after(() => {
@@ -200,28 +204,33 @@ test('encerrar edição libera somente a capacidade não usada e é idempotente'
   assert.equal(balance(4, 'edicao'), '0');
 });
 
-test('duas sessões disputam o último crédito sem aprovar duas inscrições', async () => {
-  db(ed(30, 6, { open: true }), 26);
-  db(credit(6, 'edicao', 1) + credit(6, 'expositor', 1));
-  db(ed(31, 6, { open: true, capacity: 1 }), 26);
-  db(ins(2500, 31) + ins(2501, 31), 26);
-
+async function withPendingDecision(registration, actor, check) {
   const first = spawn('docker', psqlArgs(container), { stdio: ['pipe','pipe','pipe'] });
   const exited = once(first, 'close');
   let stderr = '';
   first.stderr.on('data', (chunk) => { stderr += chunk; });
   const lines = createInterface({ input: first.stdout })[Symbol.asyncIterator]();
   try {
-    first.stdin.write(`begin; ${role(26)} ${decide(2500)} select 'locked';\n`);
+    first.stdin.write(`begin; ${role(actor)} ${decide(registration)} select 'locked';\n`);
     for (let next = await lines.next(); next.value !== 'locked'; next = await lines.next()) {
       if (next.done) throw new Error(stderr || 'A primeira sessão não obteve a trava da edição');
     }
-    rejected(decide(2501), 26, '55P03');
+    check();
   } finally {
     first.stdin.end('commit;\n');
     const [exitCode] = await exited;
     assert.equal(exitCode, 0, stderr);
   }
+
+}
+
+test('duas sessões disputam o último crédito sem aprovar duas inscrições', async () => {
+  db(ed(30, 6, { open: true }), 26);
+  db(credit(6, 'edicao', 1) + credit(6, 'expositor', 1));
+  db(ed(31, 6, { open: true, capacity: 1 }), 26);
+  db(ins(2500, 31) + ins(2501, 31), 26);
+
+  await withPendingDecision(2500, 26, () => rejected(decide(2501), 26, '55P03'));
 
   rejected(decide(2501), 26, 'P0001');
   assert.equal(countMoves(31, "m.chave like 'confirmacao:%'"), '1');
@@ -305,4 +314,157 @@ test('produtos inativos, preços e habilitações seguem o fluxo exclusivo de te
   rejected(order(7, 2990), 28, '42501');
   assert.equal(JSON.parse(db(order(7, 2990), 27)).valor_centavos, 2990);
   assert.equal(db('select count(*) from cn_comercial.pagamentos;'), '0');
+});
+
+function setupMap(edition, org, map, spots) {
+  const slots = spots.map(([spot, size, onlySmall = false]) =>
+    `insert into public.mapa_vagas values (${sqlId(spot)},${sqlId(map)},'${size}',${onlySmall});`).join('\n');
+  db(`insert into public.mapas(id) values (${sqlId(map)});${slots}`);
+  db(ed(edition, org, { open: true }) +
+    `update public.edicoes set mapa_id=${sqlId(map)} where id=${sqlId(edition)};`, org+20);
+}
+
+const assign = (edition, spot, registration, previous) =>
+  `select public.cn_vaga_organizar(${sqlId(edition)},${sqlId(spot)},
+    ${registration ? sqlId(registration) : 'null'},${previous ? sqlId(previous) : 'null'});`;
+const choose = (registration, spot) => `select public.escolher_vaga(${sqlId(registration)},${sqlId(spot)});`;
+const regStatus = (registration) => db(`select status from public.inscricoes where id=${sqlId(registration)};`);
+const regSpot = (registration) => db(`select vaga_id from public.inscricoes where id=${sqlId(registration)};`);
+
+test('último espaço físico também é serializado quando há 100 créditos comerciais', async () => {
+  db(ed(40, 10, { open: true, capacity: 1 }), 30);
+  db(ins(3101, 40) + ins(3102, 40), 30);
+  await withPendingDecision(3101, 30, () => rejected(decide(3102), 30, '55P03'));
+  rejected(decide(3102), 30, 'P0001');
+  assert.equal(regStatus(3101), 'confirmada');
+  assert.equal(regStatus(3102), 'recebida');
+  assert.equal(countMoves(40, "m.chave like 'confirmacao:%'"), '1');
+});
+
+test('limites de tamanho, categoria, dias combinados e espaço único', () => {
+  setupMap(41, 11, 71, [[7101,'2m'],[7102,'3m'],[7103,'3m'],[7104,'2m']]);
+  db(`update public.edicoes set max_3m=1,total_espacos=3,data_fim=data+1,
+    permite_dia_unico=true,dia_unico_liberado=data+1,vagas_dia_unico=1 where id=${sqlId(41)};`,31);
+  db(`insert into public.edicao_cotas values (${sqlId(41)},'arte',1);`,31);
+  db(ins(3201, 41)+ins(3202, 41)+ins(3203, 41)+ins(3204, 41)+ins(3205, 41),31);
+  db(`update public.inscricoes set tamanho='3m' where id in (${sqlId(3201)},${sqlId(3202)});
+    update public.inscricoes set categoria='arte' where id in (${sqlId(3201)},${sqlId(3203)});
+    update public.inscricoes set tamanho='unico',dia_unico=${today}+11 where id=${sqlId(3204)};`,31);
+  rejected(`update public.inscricoes set dia_unico=${today}+11 where id=${sqlId(3205)};`,31,'P0001');
+  rejected(`update public.inscricoes set dias_combinados=array[${today}+11] where id=${sqlId(3205)};`,31,'P0001');
+  rejected(`update public.inscricoes set dias_combinados=array[${today}+12] where id=${sqlId(3205)};`,31,'22023');
+  db(decide(3201),31);
+  rejected(decide(3202),31,'P0001');
+  rejected(decide(3203),31,'P0001');
+  db(decide(3204)+assign(41,7101,3204),31);
+  assert.equal(regSpot(3204),id(7101));
+  db(decide(3205),31);
+  db(ins(3206,41),31);
+  rejected(decide(3206),31,'P0001');
+});
+
+test('vaga compartilhada conta uma posição física e duas participações comerciais', () => {
+  setupMap(42, 12, 72, [[7201,'2m'],[7202,'2m']]);
+  db(ins(3301,42,{status:'confirmada'})+ins(3302,42,{status:'confirmada'})+ins(3303,42),32);
+  db(assign(42,7201,3301),32);
+  db(`update public.inscricoes set divide_com=${sqlId(3301)} where id=${sqlId(3302)};`,32);
+  db(decide(3303),32);
+  assert.equal(countMoves(42,"m.chave like 'confirmacao:%'"),'3');
+  rejected(assign(42,7202,3302),32,'22023');
+  rejected(`update public.inscricoes set divide_com=${sqlId(3301)} where id=${sqlId(3303)};`,32,'22023');
+  rejected(`update public.inscricoes set divide_com=null where id=${sqlId(3302)};`,32,'P0001');
+  db(decide(3301,'convidar'),32);
+  assert.equal(regSpot(3301),'');
+  assert.equal(db(`select count(*) from public.vagas_ocupadas where edicao_id=${sqlId(42)};`),'0');
+  db(decide(3301),32);
+  assert.equal(countMoves(42,"m.operacao='devolucao'"),'1');
+});
+
+test('autoatendimento mantém pagamento, prazo, mapa e tamanho; atribuição e troca são atômicas', () => {
+  setupMap(43,13,73,[[7301,'2m'],[7302,'3m'],[7303,'3m',true]]);
+  db(ins(3401,43)+ins(3402,43),33);
+  db(`update public.inscricoes set tamanho='3m' where id=${sqlId(3402)};`+decide(3401)+decide(3402),33);
+  rejected(`update public.inscricoes set vaga_id=${sqlId(7301)} where id=${sqlId(3401)};`,33,'42501');
+  rejected(assign(43,7301,3401),80,'42501');
+  rejected(choose(3401,7301),80,'P0001');
+  db(`update public.inscricoes set pago=true where id=${sqlId(3401)};`);
+  rejected(choose(3401,7201),80,'P0001');
+  rejected(choose(3401,7302),80,'P0001');
+  db(`update public.edicoes set prazo_escolha_vaga=now()-interval '1 day' where id=${sqlId(43)};`,33);
+  rejected(choose(3401,7301),80,'P0001');
+  db(`update public.edicoes set prazo_escolha_vaga=now()+interval '1 day' where id=${sqlId(43)};`,33);
+  db(choose(3401,7301),80);
+  db(assign(43,7302,3402),33);
+  rejected(assign(43,7301,3402,3401),33,'22023');
+  assert.equal(regSpot(3401),id(7301));
+  assert.equal(regSpot(3402),id(7302));
+  rejected(`insert into public.edicao_vagas_bloqueadas values (${sqlId(43)},${sqlId(7301)});`,33,'22023');
+  rejected(assign(43,7303,3402),33,'22023');
+  rejected(assign(43,7301,null),33,'40001');
+});
+
+test('reversão verificada e cancelamento liberam a vaga e preservam a inscrição', () => {
+  db(`insert into public.mp_checkout_inscricoes
+    (referencia,inscricao_id,organizacao_id,preferencia_id,vendedor_id,total_centavos,situacao,pagamento_id,aprovado_em)
+    values (${sqlId(4401)},${sqlId(3401)},${sqlId(13)},'preferencia','1234',900,'confirmado','5678',now());`);
+  const reverse = (payment) => `set role service_role; select public.mp_registrar_pagamento_inscricao(
+    ${sqlId(4401)},'${payment}','1234',900,'BRL',true,'refunded');`;
+  db(reverse('9999'));
+  assert.equal(regSpot(3401),id(7301));
+  assert.equal(db(reverse('5678')),'revisao');
+  assert.equal(db(reverse('5678')),'revisao');
+  assert.equal(regSpot(3401),'');
+  assert.equal(regStatus(3401),'confirmada');
+  assert.equal(countMoves(43,"m.operacao='devolucao'"),'0');
+  rejected(assign(43,7301,3401),33,'22023');
+  rejected(choose(3401,7301),80,'P0001');
+  db(cancellation(43),33);
+  assert.equal(regSpot(3402),'');
+  assert.equal(db(`select count(*) from public.vagas_ocupadas where edicao_id=${sqlId(43)};`),'0');
+});
+
+test('vinculação preserva a chegada e não confirma duas vezes a mesma marca', () => {
+  db(ed(44,14,{open:true}),34);
+  db(`insert into public.segmentos values ('arte',false);
+    insert into public.marcas values (${sqlId(710)},'Marca de teste',${sqlId(80)},'arte');
+    insert into public.pre_inscricoes (id,edicao_id,nome,tamanho,criado_em)
+    values (${sqlId(4501)},${sqlId(44)},'Marca de teste','2m',now()-interval '2 days'),
+           (${sqlId(4502)},${sqlId(44)},'Marca de teste','2m',now()-interval '1 day');
+    insert into public.inscricoes (id,edicao_id,marca_id,dono) values
+    (${sqlId(3501)},${sqlId(44)},${sqlId(710)},${sqlId(80)});`);
+  const bind = (pre) => `select public.vincular_pre(${sqlId(pre)},${sqlId(710)});`;
+  assert.equal(db(bind(4501),34),id(3501));
+  assert.equal(db(bind(4501),34),id(3501));
+  rejected(bind(4502),34,'23505');
+  assert.equal(regStatus(3501),'confirmada');
+  assert.equal(countMoves(44,"m.chave like 'confirmacao:%'"),'1');
+  assert.equal(db(`select (i.criado_em=p.criado_em)::int from public.inscricoes i join public.pre_inscricoes p
+    on i.id=p.inscricao_id where i.id=${sqlId(3501)};`),'1');
+  rejected(`update public.inscricoes set criado_em=now()-interval '1 month' where id=${sqlId(3501)};`,34,'42501');
+});
+
+test('inscrição pública e troca de dia respeitam o mesmo limite de vagas avulsas', () => {
+  db(ed(45,15,{open:true}),35);
+  db(`update public.edicoes set data_fim=data+1,permite_dia_unico=true,
+    dia_unico_liberado=data+1,vagas_dia_unico=1 where id=${sqlId(45)};`,35);
+  db(`insert into public.marcas (id,nome,dono,segmento,logo_url) values
+    (${sqlId(711)},'Marca de teste 1',${sqlId(81)},'arte','https://example.test/logo'),
+    (${sqlId(712)},'Marca de teste 2',${sqlId(82)},'arte','https://example.test/logo');`);
+  const enroll = (day) => `select public.inscrever(p_edicao=>${sqlId(45)},p_tamanho=>'2m',
+    p_ciente=>true,p_dia=>${day});`;
+  const previous = db(enroll(today+'+11'),81);
+  assert.match(previous,/^[0-9a-f-]{36}$/);
+  rejected(enroll(today+'+11'),82,'P0001');
+  const next = db(enroll('null'),82);
+  rejected(`select public.trocar_dia('${next}',${today}+11);`,82,'P0001');
+  db(`select public.trocar_dia('${previous}',null);`,81);
+  db(`select public.trocar_dia('${next}',${today}+11);`,82);
+  const count = db(`select public.disponibilidade_tamanhos(${sqlId(45)})->>'usadas_dia';`,0);
+  assert.equal(count,'1');
+});
+
+test('disponibilidade pública exclui vagas revertidas, edições canceladas e rascunhos privados', () => {
+  assert.equal(db(`select public.disponibilidade_tamanhos(${sqlId(33)}) is null;`,0),'t');
+  assert.equal(db(`select public.disponibilidade_tamanhos(${sqlId(43)})->>'conf2';`,0),'0');
+  assert.equal(db(`select public.disponibilidade_tamanhos(${sqlId(43)})->>'conf3';`,0),'0');
 });
