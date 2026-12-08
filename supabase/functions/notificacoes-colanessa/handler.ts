@@ -28,6 +28,7 @@ const messages: Record<string, string> = {
   mapa: "Confira a escolha de vaga no evento.",
   vaga: "Sua vaga foi atualizada pela organização.",
   cancelada: "Uma edição foi cancelada. Confira os detalhes no app.",
+  inscricao_cancelada: "A organização cancelou sua inscrição. Confira o motivo e a devolução no app.",
   edicao_nova: "Há uma nova edição de um evento que você conhece.",
   abertura: "As inscrições de um evento que você conhece abriram.",
 };
@@ -252,7 +253,9 @@ export function criarHandler(
       const payload = JSON.stringify({
         title: testEvent ? "Colanessa · TESTE" : "Colanessa",
         body: messages[tipo],
-        url: "https://colanessa.pages.dev/",
+        url: tipo === "inscricao_cancelada"
+          ? "https://colanessa.pages.dev/?abrir=ed&id=" + encodeURIComponent(String(body.edicao_id))
+          : "https://colanessa.pages.dev/",
         ...(job ? { tag: "cn-" + job.id } : {}),
       });
       for (let offset = 0; offset < users.length; offset += 50) {

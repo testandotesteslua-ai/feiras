@@ -15,6 +15,8 @@ const seatsMigrationName = readdirSync(new URL('../supabase/migrations/', import
   .find((name) => name.endsWith('_serializar_inscricoes_e_vagas.sql'));
 const publicationMigrationName = readdirSync(new URL('../supabase/migrations/', import.meta.url))
   .find((name) => name.endsWith('_publicar_edicao_com_previa_de_creditos.sql'));
+const cancellationMigrationName = readdirSync(new URL('../supabase/migrations/', import.meta.url))
+  .find((name) => name.endsWith('_cancelar_inscricao_individual.sql'));
 const historic = readdirSync(new URL('../supabase/historico-remoto/', import.meta.url))
   .filter((name) => name.includes('_cn_comercial_')).sort();
 const today = "(clock_timestamp() at time zone 'America/Sao_Paulo')::date";
@@ -85,6 +87,12 @@ before(async () => {
   db(migration);
   db(read('../supabase/migrations/' + seatsMigrationName));
   db(read('../supabase/migrations/' + publicationMigrationName));
+  db(read('./fixtures/cancelamento-inscricao.sql'));
+  db(read('../supabase/migrations/' + cancellationMigrationName));
+  db(`create function public.trg_fixture_aplicar_creditos() returns trigger language plpgsql security definer as
+    'begin if new.status = ''confirmada'' then perform public.aplicar_creditos_marca(new.marca_id); end if; return null; end';
+    create trigger trg_fixture_aplicar_creditos after update of status on public.inscricoes
+    for each row execute function public.trg_fixture_aplicar_creditos();`);
 });
 
 after(() => {
@@ -502,4 +510,74 @@ test('publicação explícita exige capacidade e confirmação, mantendo as insc
   const publicada=JSON.parse(db(publish(161,comprada.previa),36));
   assert.deepEqual(publicada.saldos.map(s=>s.livre),[0,0]);
   assert.equal(balance(16,'expositor'),'0');
+});
+
+test('cancelamento individual preserva histórico, vaga, reservas e devolução financeira', () => {
+  const org=17, owner=37, edition=170, freeEdition=171, otherEdition=172;
+  const cancel=(registration, mode, amount) =>
+    `select public.cn_cancelar_inscricao_individual(${sqlId(registration)},'Motivo de homologação','${mode}',${amount});`;
+  const preview=(registration, uid) =>
+    JSON.parse(db(`select public.cn_cancelar_inscricao_individual(${sqlId(registration)});`,uid));
+  db(`insert into public.organizacoes values (${sqlId(org)},'ativa');
+    insert into public.membros_organizacao(organizacao_id,user_id,papel,pode_editar_dados,pode_financas) values
+    (${sqlId(org)},${sqlId(owner)},'dona',true,true),(${sqlId(org)},${sqlId(72)},'equipe',true,false);
+    ${credit(org,'edicao',2)} ${credit(org,'expositor',30)}`);
+  db(ed(edition,org,{open:true,capacity:10}),owner);
+  db(ed(freeEdition,org,{open:true,capacity:5}),owner);
+  db(ed(otherEdition,org,{open:true,capacity:5}),owner);
+  db(`update public.edicoes set gratuita=true where id=${sqlId(freeEdition)};
+    insert into public.mapas(id) values (${sqlId(17000)});
+    insert into public.mapa_vagas
+      select replace(${sqlId(17001)},'017001',lpad(generate_series(17001,17010)::text,6,'0'))::uuid,${sqlId(17000)},'2m',false;
+    update public.edicoes set mapa_id=${sqlId(17000)} where id=${sqlId(edition)};
+    update public.edicoes set preco_2m=100 where id in (${sqlId(edition)},${sqlId(otherEdition)});
+    ${ins(1701,edition)} ${ins(1702,edition)} ${ins(1703,edition)}
+    ${ins(1704,edition)} ${ins(1711,freeEdition)} ${ins(1705,edition)}`);
+  for(const i of [1701,1702,1703,1704,1705,1711])db(decide(i),owner);
+  db(`update public.inscricoes set isento=true where id=${sqlId(1701)};
+      update public.inscricoes set pago_sinal=true,valor_pago=50 where id=${sqlId(1702)};
+      update public.inscricoes set pago=true,valor_pago=100 where id in (${sqlId(1703)},${sqlId(1704)},${sqlId(1705)});
+      insert into public.mp_checkout_inscricoes(referencia,inscricao_id,organizacao_id,pagamento_id,situacao)
+        values (${sqlId(17040)},${sqlId(1704)},${sqlId(org)},'teste-1704','confirmado');
+      insert into public.mp_checkout_inscricoes(referencia,inscricao_id,organizacao_id,pagamento_id,situacao)
+        values (${sqlId(17050)},${sqlId(1705)},${sqlId(org)},'teste-1705','pendente');`);
+  db(assign(edition,17001,1701),owner);
+  db(`update public.inscricoes set divide_com=${sqlId(1701)} where id=${sqlId(1705)};`,owner);
+  assert.equal(regSpot(1701),id(17001));
+  rejected(cancel(1701,'nada',0),80,'42501');
+  rejected(cancel(1701,'nada',0),0,'42501');
+  rejected(cancel(1702,'reembolso',50),72,'42501');
+  rejected(cancel(1702,'reembolso',100),owner,'22023');
+  rejected(cancel(1705,'provedor',100),owner,'22023');
+  rejected(`update public.inscricoes set status='cancelada',cancelamento_individual_em=now() where id=${sqlId(1701)};`,owner,'42501');
+  assert.deepEqual(preview(1701,72),{valor:0,modos:['nada']});
+  assert.deepEqual(preview(1702,owner),{valor:50,modos:['reembolso','credito']});
+  assert.equal(JSON.parse(db(cancel(1701,'nada',0),72)).credito_comercial_devolvido,true);
+  assert.equal(regSpot(1701),'');
+  assert.equal(db(`select count(*) from public.vagas_ocupadas where edicao_id=${sqlId(edition)};`),'0');
+  assert.equal(db(`select count(*) from public.inscricoes where id=${sqlId(1705)} and status='confirmada' and divide_com is null;`),'1');
+  assert.deepEqual(JSON.parse(db(cancel(1701,'nada',0),72)),{cancelada:true});
+  rejected(decide(1701),owner,'42501');
+  rejected(`delete from public.inscricoes where id=${sqlId(1701)};`,owner,'42501');
+  db(cancel(1711,'nada',0),owner);
+  db(cancel(1702,'reembolso',50),owner);
+  rejected(`select public.escolher_cancelamento(${sqlId(1702)},'credito');`,80,'P0001');
+  db(`select public.escolher_cancelamento(${sqlId(1702)},'reembolso','pix@example.test','Titular de teste');`,80);
+  db(`select public.marcar_reembolsado(${sqlId(1702)},true);`,owner);
+  rejected(`select public.escolher_cancelamento(${sqlId(1702)},'reembolso','troca@example.test','Titular de teste');`,80,'P0001');
+  db(`insert into public.marcas(id,nome,dono) values (${sqlId(17003)},'Marca fictícia',${sqlId(80)});
+    update public.inscricoes set marca_id=${sqlId(17003)} where id=${sqlId(1703)};
+    insert into public.inscricoes(id,edicao_id,dono,marca_id) values (${sqlId(1721)},${sqlId(otherEdition)},${sqlId(80)},${sqlId(17003)});`);
+  db(cancel(1703,'credito',100),owner);
+  db(decide(1721),owner);
+  db(`select public.aplicar_creditos_marca(${sqlId(17003)});`);
+  assert.equal(db(`select credito_usado from public.inscricoes where id=${sqlId(1721)};`),'100.00');
+  assert.equal(db(`select status||':'||cancel_escolha||':'||cancel_valor from public.inscricoes where id=${sqlId(1703)};`),'cancelada:credito:100.00');
+  assert.deepEqual(preview(1704,owner),{valor:100,modos:['provedor']});
+  db(cancel(1704,'provedor',100),owner);
+  db(`update public.mp_checkout_inscricoes set reversao_status='refunded',reversao_em=now() where referencia=${sqlId(17040)};`);
+  assert.equal(db(`select status||':'||provedor_referencia from public.reembolso_controle where inscricao_id=${sqlId(1704)};`),'confirmado_provedor:teste-1704');
+  assert.equal(db(`select count(*) from cn_notificacoes.fila where evento->>'inscricao_id'=${sqlId(1701)}::text;`),'1');
+  assert.equal(db(`select user_id from public.push_destinatarios('inscricao_cancelada',${sqlId(1701)},${sqlId(edition)});`),id(80));
+  assert.equal(countMoves(edition,`m.chave = 'devolucao:' || ${sqlId(1701)}::text`),'1');
 });

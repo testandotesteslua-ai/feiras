@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="color-scheme" content="light">
 <meta name="theme-color" content="#10083D">
-<meta name="app-versao" content="202612081640">
+<meta name="app-versao" content="202612081700">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Colanessa · expositores e eventos</title>
@@ -1368,7 +1368,7 @@ function temaDaTela(){if(telaAdmin())return aplicarTema(null);if(S.tela==='feira
 const nomeEd=e=>e?.titulo||e?.organizacoes?.nome||S.org?.nome||'Edição';
 const ORGCOLS='id,nome,slug,cor_primaria,cor_destaque,logo_url,status,vaga_menor,vaga_maior,vaga_fundo,cidade,tipo,categorias';
 const EDICAO_COLUNAS='id,organizacao_id,publicada_em,titulo,data,data_fim,data_montagem,local,endereco,capa_url,mapa_id,horario_montagem,horario_feira,horario_desmontagem,preco_2m,preco_3m,preco_unico,preco_dia,valor_estacionamento,video_estacionamento_url,regras,link_fotos,whatsapp_organizacao,link_pagamento,permite_sinal,vencimento_restante,inscricoes_abertas,abre_inscricoes_em,aviso_abertura_enviado,prazo_escolha_vaga,total_espacos,max_3m,permite_dia_unico,dia_unico_liberado,vagas_dia_unico,mesas_total,cadeiras_total,roleta,roleta_limite,criado_em,obs_estacionamento,edital_url,edital_nome,externa,cancelada_em,motivo_cancelamento,cancel_prazo,credito_edicao_id,sem_mapa,premio_nome,cidade,tipo,perguntas,gratuita,cancel_modo,cancel_pct,exigir_identificacao_montagem,acao_descricao';
-const INSCRICAO_COLUNAS='id,edicao_id,marca_id,dono,tamanho,status,produtos,estrutura,dia_unico,ciente_curadoria,monta_no_dia,isento,pago,pago_sinal,ordem_pagamento,comprovante_novo,vaga_id,roleta,roleta_itens,criado_em,dias_combinados,monta_respondido,divide_com,gazebo,cancel_escolha,cancel_escolhido_em,reembolsado_em,credito_destino,categoria,respostas';
+const INSCRICAO_COLUNAS='cancelamento_individual_em,cancelamento_individual_motivo,cancelamento_individual_modo,id,edicao_id,marca_id,dono,tamanho,status,produtos,estrutura,dia_unico,ciente_curadoria,monta_no_dia,isento,pago,pago_sinal,ordem_pagamento,comprovante_novo,vaga_id,roleta,roleta_itens,criado_em,dias_combinados,monta_respondido,divide_com,gazebo,cancel_escolha,cancel_escolhido_em,reembolsado_em,credito_destino,categoria,respostas';
 const PRE_INSCRICAO_COLUNAS='id,edicao_id,nome,segmento_txt,tamanho,dia_unico,pago,pago_sinal,ordem_pagamento,inscricao_id,criado_em';
 
 async function acessoFinanceiro(org=S.org?.id){
@@ -1750,6 +1750,7 @@ async function inicioBase(){
   info+=await blocoMoveis(e.id);
   const cab=`<button class="mini" data-go="inicio" style="border:0;background:none">← Eventos</button><div class="cardfeira" style="margin-top:6px">${toldo(e,abertaJa(e)?'Inscrições abertas':ins?null:agendada(e)?'Abre '+quandoAbre(e):'Inscrições em breve')}<div class="c"><p style="font-family:var(--display);font-size:24px;font-weight:700;margin:0">${esc(nomeEd(e))}</p><p class="sub" style="margin:0">${periodo(e)}</p>${colabTag(e)}${e.externa?'<span class="tag-ed">🌳 Ao ar livre</span>':''}</div></div>`+blocoEdital(e);
   const hojeD=new Date().toISOString().slice(0,10);
+  if(ins?.status==='cancelada')return cab+await blocoCancelamentoIndividual(ins,false,true);
   if(cancelada(e))return cab+await blocoCancelada(e,ins);
   if(fimEd(e)<hojeD){
     if(!ins||ins.status!=='confirmada')return cab+`<div class="painel"><span class="status n">Edição encerrada</span><p style="margin:10px 0 0">${ins?'Dessa vez as vagas foram preenchidas antes da sua inscrição.':'Essa edição já aconteceu.'}</p></div>`+info;
@@ -1891,7 +1892,7 @@ TELAS.inicio=async()=>{
     return cats.some(c=>aliases.includes(normalizaCategoria(c)));
   };
   if(!S.abaExp)S.abaExp=futuras.length?'minhas':'disponiveis';
-  const selo=(e,i,pas)=>cancelada(e)?(i&&+i.cancel_valor>0&&!i.cancel_escolha&&!i.reembolsado_em&&!i.credito_destino&&!pas&&(e.cancel_modo||'escolha')!=='credito'&&e.cancel_modo!=='nada'?[e.cancel_modo==='reembolso'?'Cancelada · mande seu Pix':'Cancelada · escolha reembolso ou crédito','t']:['Cancelada','n']):pas?(i&&i.status==='confirmada'?(e.link_fotos?['Fotos disponíveis','ok']:['Você participou','n']):['Encerrada','n']):!i&&fora.has(e.id)?['Fora dessa edição','n']:!i?(abertaJa(e)?['Inscrições abertas','ok']:agendada(e)?['Abre '+quandoAbre(e),'']:['Em breve','n']):i.status==='encerrada'?['Vagas preenchidas','n']:i.status==='confirmada'?(i.pago?['Presença confirmada','ok']:i.pago_sinal?['Falta o restante','t']:['Pagamento pendente','t']):['Inscrição recebida',''];
+  const selo=(e,i,pas)=>i?.status==='cancelada'?['Inscrição cancelada','n']:cancelada(e)?(i&&+i.cancel_valor>0&&!i.cancel_escolha&&!i.reembolsado_em&&!i.credito_destino&&!pas&&(e.cancel_modo||'escolha')!=='credito'&&e.cancel_modo!=='nada'?[e.cancel_modo==='reembolso'?'Cancelada · mande seu Pix':'Cancelada · escolha reembolso ou crédito','t']:['Cancelada','n']):pas?(i&&i.status==='confirmada'?(e.link_fotos?['Fotos disponíveis','ok']:['Você participou','n']):['Encerrada','n']):!i&&fora.has(e.id)?['Fora dessa edição','n']:!i?(abertaJa(e)?['Inscrições abertas','ok']:agendada(e)?['Abre '+quandoAbre(e),'']:['Em breve','n']):i.status==='encerrada'?['Vagas preenchidas','n']:i.status==='confirmada'?(i.pago?['Presença confirmada','ok']:i.pago_sinal?['Falta o restante','t']:['Pagamento pendente','t']):['Inscrição recebida',''];
   const faltaDias=e=>{const d=Math.ceil((new Date(e.abre_inscricoes_em)-new Date())/86400000);return d<=1?'abre amanhã ou hoje':`faltam ${d} dias`};
   const card=(e,i,pas)=>{const [t,c]=selo(e,i,pas);const fech=!pas&&!i&&!abertaJa(e);return `<button class="cardfeira ${pas?'passada':''} ${fech||cancelada(e)?'fechada':''}" data-ed="${e.id}" data-exp-busca="${esc([e.titulo,e.organizacoes?.nome,e.local,cidEd(e)].join(" "))}" data-exp-cat="${categoriaCompativel(e)?1:0}" style="width:100%;text-align:left;padding:0;display:block;${varsOrg(e.organizacoes)}" data-med="${medAttr(e.organizacoes)}">${toldo(e,!pas&&!i?(abertaJa(e)?'Inscrições abertas':agendada(e)?'Abre '+quandoAbre(e):'Em breve'):null)}<div class="c"><div class="topo"><p style="font-size:20px;margin:0">${e.organizacoes&&e.titulo&&!String(e.titulo).toLowerCase().includes(String(e.organizacoes.nome).toLowerCase())?`<span class="feira-nome">${esc(e.organizacoes.nome)}</span>`:''}${esc(nomeEd(e))}</p>${!pas&&!i&&!fora.has(e.id)?'':`<span class="status ${c}">${t}</span>`}</div><p class="sub" style="margin:2px 0 0">${periodo(e)}${e.local?' · '+esc(e.local):''}${cidEd(e)&&!String(e.local||'').toLowerCase().includes(cidEd(e).toLowerCase())?' · '+esc(cidEd(e)):''}</p>${colabTag(e)}${pas?'':tagsEd(e)}${fech?`<p class="trava">${agendada(e)?`Inscrições ainda fechadas · ${faltaDias(e)}`:'Inscrições ainda fechadas'}</p>`:''}</div></button>`};
   const avisoLogo=!S.marca.logo_url?`<div class="painel" style="background:var(--laranja-soft);border-color:var(--laranja)"><b>Falta a logo da sua marca</b><p style="margin:4px 0 10px">Ela passou a ser obrigatória. Adicione pra liberar novas inscrições.</p><button class="btn pri" data-go="marca">Adicionar logo</button></div>`:'';
@@ -2425,7 +2426,7 @@ TELAS['org-selecao']=async()=>{
     if(!todos.length)return `<p class="sub">${lista.length?'Nada nesse filtro.':'Nenhuma inscrição ainda.'}</p>`;
     const fsel=S.filtroSel||'todas';if(fsel==='novas')return `<div class="lista-sel">${todos.map(itemSel).join('')}</div>`;
     if(fsel==='liberar')return `<div class="lista-sel">${[...todos.filter(x=>x.i.comprovante_novo),...todos.filter(x=>!x.i.comprovante_novo)].map(itemSel).join('')}</div>`;
-    if(fsel==='todas')return `<div class="nomes">${todos.map(({i,n})=>{const d=i.decisoes?.decisao;const[t,c]=i.status==='confirmada'?['Confirmada','ok']:i.status==='encerrada'?['Avisada','n']:d==='reserva'?['Reserva','']:d==='nao_desta_vez'?['Não dessa vez','n']:['Nova','nv'];
+    if(fsel==='todas')return `<div class="nomes">${todos.map(({i,n})=>{const d=i.decisoes?.decisao;const[t,c]=i.status==='cancelada'?['Cancelada','n']:i.status==='confirmada'?['Confirmada','ok']:i.status==='encerrada'?['Avisada','n']:d==='reserva'?['Reserva','']:d==='nao_desta_vez'?['Não dessa vez','n']:['Nova','nv'];
       return `<div class="nome-l" role="button" tabindex="0" data-perfil="${i.id}"><span class="nome-n">${n+1}</span><span class="nome-t">${esc(i.marcas?.nome||'—')}</span>${i.monta_no_dia?'<span class="status t" title="Monta no dia do evento">Monta no dia</span>':''}${i.comprovante_novo?'<span title="Comprovante novo">📎</span>':''}<span class="status ${c}">${t}</span></div>`}).join('')}</div>`;
     const cf=x=>x.i.status==='confirmada',novoC=x=>cf(x)&&x.i.comprovante_novo;
     const G=[['📎 Comprovante novo pra conferir','cmp',novoC,'#F06521'],['Novas inscrições','nova',x=>x.i.status==='recebida'&&!x.i.decisoes?.decisao,'#FF9900'],['Confirmadas · não pagou (falta liberar o mapa)','np',x=>cf(x)&&!novoC(x)&&!x.i.pago&&!x.i.pago_sinal,'#EE8CA3'],...(e.permite_sinal||lista.some(i=>i.pago_sinal&&!i.pago)?[['Pagou metade','mt',x=>cf(x)&&!novoC(x)&&x.i.pago_sinal&&!x.i.pago,'#FF9900']]:[]),['Pagou tudo','pg',x=>cf(x)&&!novoC(x)&&x.i.pago,'#47470C'],['Reserva e não dessa vez','rs',x=>!(x.i.status==='confirmada')&&!(x.i.status==='recebida'&&!x.i.decisoes?.decisao),'#C9BFA8']];
@@ -2459,6 +2460,67 @@ function abrirMapaTeste(id,automatico=false){
 const mapaEmTeste=ins=>!!ins&&S.mapaTeste===ins.id&&podeAbrirMapaTeste(S.edicao,ins);
 const vagaSelecionadaNoMapa=ins=>mapaEmTeste(ins)?escolhasMapaTeste.get(ins.id):ins.vaga_id;
 
+async function blocoCancelamentoIndividual(ins,organizadora,financeiro){
+  const modo=ins.cancelamento_individual_modo;
+  const valor=+ins.cancel_valor||0;
+  let devolucao='';
+  if(financeiro&&modo==='nada')devolucao='<p>Sem valor a devolver.</p>';
+  if(financeiro&&valor>0){
+    const controles=await consultarReembolsos([ins]);
+    const estado=estadoReembolso({...ins,reembolsoControle:controles.get(ins.id)});
+    if(estado)devolucao=avisoReembolso(estado);
+    else if(modo==='credito')devolucao=`<p>${money(valor)} em crédito para a mesma organização${ins.credito_destino?' · já utilizado':''}.</p>`;
+    else if(modo==='provedor')devolucao=`<p>Reembolso de ${money(valor)} pendente no Mercado Pago. ${organizadora?'Realize a devolução pelo pagamento original no Mercado Pago.':'A devolução será feita pelo pagamento original.'}</p>`;
+    else if(modo==='reembolso'){
+      const pix=esc(ins.cancel_pix||''),titular=esc(ins.cancel_titular||'');
+      devolucao=`<p>Reembolso de ${money(valor)} por Pix. ${pix?'Chave informada: <b>'+pix+'</b> · '+titular+'.':'Aguardando a chave Pix do expositor.'}</p>`;
+      if(organizadora&&pix)devolucao+=`<button class="btn sec" data-reemb="${esc(ins.id)}" data-org="${esc(ins.edicoes?.organizacao_id)}" data-feito="1">Registrar devolução realizada</button>`;
+      if(!organizadora)devolucao+=`<label for="cx-pix">Chave Pix</label><input id="cx-pix" value="${pix}"><label for="cx-tit">Titular</label><input id="cx-tit" value="${titular}"><p class="erro" id="cx-err" role="alert"></p><button class="btn pri" data-cxok="reembolso" data-id="${esc(ins.id)}">${pix?'Atualizar chave Pix':'Enviar chave Pix'}</button>`;
+    }
+  }
+  return `<section class="painel"><h2>Histórico do cancelamento</h2><p class="sub">${new Date(ins.cancelamento_individual_em).toLocaleString('pt-BR')}</p><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(ins.cancelamento_individual_motivo)}</p>${devolucao}</section>`;
+}
+
+async function abrirCancelamentoIndividual(botao){
+  const id=S.perfilId;
+  botao.disabled=true;
+  const {data:previa,error}=await sb.rpc('cn_cancelar_inscricao_individual',{p_inscricao:id});
+  botao.disabled=false;
+  if(!botao.isConnected||S.tela!=='org-inscrito'||S.perfilId!==id)return;
+  if(error){toast(erroMsg(error));return}
+  if(previa.cancelada){await render();return}
+  const modos={nada:'Sem valor a devolver',reembolso:'Reembolso por Pix',credito:'Crédito para outra edição da organização',provedor:'Reembolso pelo Mercado Pago'};
+  const dlg=document.createElement('dialog');
+  dlg.style.cssText='box-sizing:border-box;width:min(440px,calc(100% - 24px));max-height:calc(100dvh - 24px);padding:18px;border:1px solid var(--line);border-radius:16px;background:var(--papel,#fff);color:var(--ink)';
+  dlg.setAttribute('aria-labelledby','ins-cancel-titulo');
+  dlg.innerHTML=`<form><h2 id="ins-cancel-titulo">Cancelar inscrição</h2>
+    <p>A vaga será liberada e o expositor receberá o motivo. O crédito comercial retorna à reserva se o cancelamento for antes do primeiro dia da edição e houver crédito consumido.</p>
+    <label for="ins-cancel-motivo">Motivo do cancelamento</label><textarea id="ins-cancel-motivo" rows="3" maxlength="500" required autofocus></textarea>
+    <label for="ins-cancel-modo">${previa.valor>0?'Devolução de '+money(previa.valor):'Devolução'}</label>
+    <select id="ins-cancel-modo">${previa.modos.map(m=>`<option value="${esc(m)}">${esc(modos[m])}</option>`).join('')}</select>
+    <p class="sub">Se houver reembolso, a organização faz a devolução pelo meio indicado.</p>
+    <p class="erro" role="alert"></p><button type="submit" class="btn pri">Confirmar cancelamento</button>
+    <button type="button" class="btn sec">Manter inscrição</button></form>`;
+  dlg.onclose=()=>dlg.remove();
+  dlg.querySelector('button[type=button]').onclick=()=>dlg.close();
+  const form=dlg.querySelector('form'), confirmar=form.querySelector('[type=submit]');
+  form.onsubmit=async ev=>{
+    ev.preventDefault();
+    const motivo=dlg.querySelector('textarea').value.trim(), erro=dlg.querySelector('[role=alert]');
+    if(!motivo){erro.textContent='Informe o motivo do cancelamento.';return}
+    confirmar.disabled=true;erro.textContent='';
+    try{
+      const {data,error}=await sb.rpc('cn_cancelar_inscricao_individual',{p_inscricao:id,p_motivo:motivo,p_modo:dlg.querySelector('select').value,p_valor_esperado:previa.valor});
+      if(error)throw error;
+      dlg.close();
+      toast(data.credito_comercial_devolvido?'Inscrição cancelada. Crédito devolvido à reserva.':'Inscrição cancelada.');
+      if(S.tela==='org-inscrito'&&S.perfilId===id)await render();
+    }catch(error){erro.textContent=erroMsg(error)}finally{confirmar.disabled=false}
+  };
+  document.body.append(dlg);
+  dlg.showModal();
+}
+
 TELAS['org-inscrito']=async()=>{
   const {data:basica,error}=await sb.from('inscricoes').select(`${INSCRICAO_COLUNAS},marcas(*),decisoes(decisao),edicoes(${EDICAO_COLUNAS})`).eq('id',S.perfilId).single();
   if(error)throw error;
@@ -2477,32 +2539,34 @@ TELAS['org-inscrito']=async()=>{
   const ig=(m.instagram||'').replace(/^@/,'').trim(),zap=(m.whatsapp||'').replace(/\D/g,'');
   const lim=cz.data?.limite,nconf=conf.count||0,cheio=lim!=null&&nconf>=lim&&i.status!=='confirmada';
   const quando=new Date(i.criado_em).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
-  const chip=i.status==='encerrada'?'<span class="status n">Não dessa vez (avisado)</span>':i.status==='confirmada'?(i.pago?'<span class="status ok">Pago</span>':i.pago_sinal?'<span class="status t">Metade paga</span>':'<span class="status ok">Confirmado</span>'):d==='reserva'?'<span class="status">Na sua reserva</span>':d==='nao_desta_vez'?'<span class="status n">Não dessa vez</span>':'<span class="status">Aguardando sua decisão</span>';
+  const chip=i.status==='cancelada'?'<span class="status n">Inscrição cancelada</span>':i.status==='encerrada'?'<span class="status n">Não dessa vez (avisado)</span>':i.status==='confirmada'?(i.pago?'<span class="status ok">Pago</span>':i.pago_sinal?'<span class="status t">Metade paga</span>':'<span class="status ok">Confirmado</span>'):d==='reserva'?'<span class="status">Na sua reserva</span>':d==='nao_desta_vez'?'<span class="status n">Não dessa vez</span>':'<span class="status">Aguardando sua decisão</span>';
   const fotos=(m.fotos||[]);
+  const {data:podeCancelar}=i.status==='confirmada'&&!cancelada(i.edicoes)?await sb.rpc('equipe_pode',{p_org:i.edicoes.organizacao_id,p_permissao:'editar_dados'}):{data:false};
   return `<button class="mini" data-go="org-selecao" style="border:0;background:none;padding:0">← Seleção</button>
   ${fotos.length?`<div class="galeria" style="margin-top:8px">${fotos.map((f,k)=>`<a href="${hrefSeguro(f)}" target="_blank" rel="noopener" aria-label="Abrir foto ${k+1}"><img src="${esc(f)}" alt="Foto ${k+1} do trabalho de ${esc(m.nome)}" loading="lazy"></a>`).join('')}</div>${fotos.length>1?`<p class="sub" style="margin:-6px 0 10px;font-size:12px;text-align:center">${fotos.length} fotos · arraste pro lado</p>`:''}`:`<div class="vazio">${berg(72)}<p class="sub">Sem fotos cadastradas.</p></div>`}
   <div style="display:flex;align-items:center;gap:12px;margin-top:4px">${m.logo_url?`<img class="logo" src="${esc(m.logo_url)}" alt="Logo de ${esc(m.nome)}" width="60" height="60" style="width:60px;height:60px">`:''}<h1 style="margin:0">${esc(m.nome)}</h1></div>
   <div class="chips">${chip}${catChip(i)}<span class="status n">${esc(segNome(m.segmento))}</span><span class="status n">${i.tamanho==='unico'?'Espaço único':'Espaço '+tamLabel(i.tamanho)}</span><span class="status n">#${pos.count||'?'} na fila</span></div>
   ${(ig||zap)?`<div class="contatos">${ig?`<a href="https://instagram.com/${encodeURIComponent(ig)}" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true">${IG}</svg>@${esc(ig)}</a>`:''}${zap?`<a href="https://wa.me/${zap.length<=11?'55'+zap:zap}" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true">${ZAP}</svg>WhatsApp</a>`:''}</div>`:''}
   ${(i.produtos||i.estrutura)?`<div class="painel">${i.produtos?`<b class="secao">Produtos pra essa edição</b><p style="margin:6px 0 10px;white-space:pre-line">${esc(i.produtos)}</p>`:''}${i.estrutura?`<b class="secao">Estrutura que vai levar</b><p style="margin:6px 0 0;white-space:pre-line">${esc(i.estrutura)}</p>`:''}</div>`:''}
+  ${i.status==='cancelada'?await blocoCancelamentoIndividual(i,true,financeiro):podeCancelar?'<button class="btn sec" id="ins-cancelar" style="border-color:var(--tomate)">Cancelar inscrição</button>':''}
   ${respostasHtml(i)}${m.descricao?`<div class="painel"><b class="secao">Sobre a marca</b><p style="margin:6px 0 0;white-space:pre-line">${esc(m.descricao)}</p></div>`:''}
   <div class="painel">
     <div class="kv"><span>Edição</span><b>${esc(nomeEd(i.edicoes))} · ${i.edicoes?periodo(i.edicoes):''}</b></div>
     ${m.cidade?`<div class="kv"><span>Cidade</span><b>${esc(m.cidade)}</b></div>`:''}
     <div class="kv" style="align-items:center"><span>Segmento</span><select id="org-seg" data-marca="${m.id}" data-atual="${esc(m.segmento||'')}" aria-label="Alterar segmento" style="width:auto;max-width:60%;min-height:40px">${S.segs.map(s=>`<option value="${s.slug}" ${m.segmento===s.slug?'selected':''}>${esc(s.nome)}</option>`).join('')}</select></div>
     ${m.segmento==='outro'&&m.segmento_outro?`<div class="kv"><span>Segmento (outro)</span><b>${esc(m.segmento_outro)}</b></div>`:''}
-    ${i.edicoes?.permite_dia_unico&&i.edicoes?.dia_unico_liberado?`<div class="kv"><span>Participação</span><b style="${i.dia_unico?'color:var(--verde)':''}">${i.dia_unico?'Só '+dataBR(i.dia_unico):'Todos os dias'}</b></div><div class="opcoes" style="margin:4px 0 8px">${[['','Todos os dias'],[i.edicoes.dia_unico_liberado,'Só '+dataBR(i.edicoes.dia_unico_liberado)]].map(([v,l])=>`<button class="op" data-orgdia="${v||'todos'}" data-id="${i.id}" aria-pressed="${(i.dia_unico||'')===v}" style="min-height:44px"><b style="font-size:15px;font-family:var(--body)">${l}</b></button>`).join('')}</div>`:i.dia_unico?`<div class="kv"><span>Participação</span><b style="color:var(--verde)">Só ${dataBR(i.dia_unico)}</b></div>`:''}
+    ${i.status!=='cancelada'&&i.edicoes?.permite_dia_unico&&i.edicoes?.dia_unico_liberado?`<div class="kv"><span>Participação</span><b style="${i.dia_unico?'color:var(--verde)':''}">${i.dia_unico?'Só '+dataBR(i.dia_unico):'Todos os dias'}</b></div><div class="opcoes" style="margin:4px 0 8px">${[['','Todos os dias'],[i.edicoes.dia_unico_liberado,'Só '+dataBR(i.edicoes.dia_unico_liberado)]].map(([v,l])=>`<button class="op" data-orgdia="${v||'todos'}" data-id="${i.id}" aria-pressed="${(i.dia_unico||'')===v}" style="min-height:44px"><b style="font-size:15px;font-family:var(--body)">${l}</b></button>`).join('')}</div>`:i.dia_unico?`<div class="kv"><span>Participação</span><b style="color:var(--verde)">Só ${dataBR(i.dia_unico)}</b></div>`:''}
     ${i.edicoes?.externa?`<div class="kv"><span>Gazebo</span><b style="${i.gazebo==null?'color:var(--ink-2)':''}">${i.gazebo==null?'não respondeu':i.gazebo?'⛺ Sim (3 m)':'Não'}</b></div>`:''}
     ${vesperaIns(i.edicoes||{},i)?`<div class="kv"><span>Montagem</span><b style="${!i.monta_respondido?'color:var(--ink-2)':i.monta_no_dia?'color:var(--tomate)':''}">${!i.monta_respondido?'Ainda não respondeu':i.monta_no_dia?'No próprio dia ('+diaLongo(diasExpoe(i.edicoes||{},i)[0])+')':'Na véspera ('+diaLongo(vesperaIns(i.edicoes||{},i))+')'}</b></div>`:''}
     <div class="kv"><span>Inscrição feita em</span><b>${quando}</b></div>
     <div class="kv"><span>Já participou</span><b>${hist.count?hist.count+(hist.count>1?' edições':' edição'):'Primeira vez'}</b></div>
     <div class="kv"><span>${temCats()?esc(i.categoria||'Sem categoria'):esc(segNome(m.segmento))} confirmados</span><b style="${cheio?'color:var(--tomate)':''}">${nconf}${lim!=null?' de '+lim:''}${cheio?' · completo':''}</b></div>
   </div>
-  ${(()=>{if(!financeiro)return '';const L=(dvL||[]).filter(x=>x.id!==i.id&&!x.divide_com&&x.divide_com!==i.id),parc=(dvL||[]).filter(x=>x.divide_com===i.id);
+  ${(()=>{if(!financeiro||i.status==='cancelada')return '';const L=(dvL||[]).filter(x=>x.id!==i.id&&!x.divide_com&&x.divide_com!==i.id),parc=(dvL||[]).filter(x=>x.divide_com===i.id);
     return `<div class="painel"><b class="secao">Divide o espaço</b><p class="sub" style="margin:2px 0 8px;font-size:13px">Quando duas marcas ficam na mesma vaga. Essa marca usa a vaga da outra e tem todo o resto normal: pagamento, montagem, roleta e avisos.</p>
     ${parc.length?`<p style="margin:0 0 8px">Divide com essa marca: <b>${parc.map(x=>esc(x.marcas?.nome||'')).join(', ')}</b></p>`:''}
     <label for="dv-sel" style="margin-top:0">Essa marca fica na vaga de…</label><select id="dv-sel" data-id="${i.id}"><option value="">Ninguém (tem vaga própria)</option>${L.sort((a,b)=>(a.marcas?.nome||'').localeCompare(b.marcas?.nome||'','pt')).map(x=>`<option value="${x.id}" ${i.divide_com===x.id?'selected':''}>${esc(x.marcas?.nome||'')}${x.vaga_id?'':' (ainda sem vaga)'}</option>`).join('')}</select>${i.divide_com?'<p class="sub" style="margin:4px 0 0;font-size:12px">Ela não escolhe vaga no mapa e não ocupa um espaço a mais na contagem. O valor do espaço fica dividido meio a meio entre as duas (dá pra ajustar no Combinado especial).</p>':''}</div>`})()}
-  ${(()=>{if(!financeiro)return '';const ed=i.edicoes||{},dias=diasDe(ed),on=S.cbAberto===i.id||combinado(i),pad=precoDe(ed,i.tamanho,i.dia_unico);
+  ${(()=>{if(!financeiro||i.status==='cancelada')return '';const ed=i.edicoes||{},dias=diasDe(ed),on=S.cbAberto===i.id||combinado(i),pad=precoDe(ed,i.tamanho,i.dia_unico);
     return `<div class="painel cb"><label class="check" style="margin:0"><input type="checkbox" id="cb-on" data-id="${i.id}" ${on?'checked':''}> <b>Combinado especial</b></label><p class="sub" style="margin:2px 0 0;font-size:13px">Dias ou valor diferentes do padrão, só pra essa marca.</p>
     ${on?`${dias.length>1?`<label style="margin-top:10px">Dias que vem</label><div class="cb-dias">${dias.map(d=>{const x=new Date(d+'T12:00:00');return `<label class="cb-d"><input type="checkbox" data-cbdia="${d}" ${(i.dias_combinados||[]).includes(d)?'checked':''}><span><small>${SEMC[x.getDay()]}</small><b>${x.getDate()}</b></span></label>`}).join('')}</div><p class="sub" style="margin:4px 0 0;font-size:12px">Nenhum marcado = segue o padrão (${i.dia_unico?'só '+dataBR(i.dia_unico):'todos os dias'}).</p>`:''}
     <label for="cb-valor">Valor combinado (R$)</label><input id="cb-valor" class="moeda" inputmode="numeric" placeholder="${pad!=null?'Padrão: '+moedaTxt(pad):'0,00'}" value="${i.valor_combinado!=null?moedaTxt(i.valor_combinado):''}">
@@ -2516,7 +2580,7 @@ TELAS['org-inscrito']=async()=>{
     <label class="check" style="margin-top:6px"><input type="checkbox" data-isento="${i.id}" ${i.isento?'checked':''}> Não paga (organização ou convidada)</label><p class="sub" style="margin:2px 0 8px;font-size:12px">Fica fora da conta do valor recebido e o mapa fica liberado.</p>
     <label class="btn sec" for="comp-org" style="margin-top:10px;font-weight:600">${comp?'Anexar mais um comprovante':'Anexar comprovante'}</label><input id="comp-org" type="file" accept="image/*,application/pdf" data-ins="${i.id}" data-dono="${i.dono}" data-pagoja="${i.pago?1:''}" data-semauto="${i.edicoes?.permite_sinal?1:''}" hidden>
     <p class="sub" style="margin:6px 0 0;font-size:12px">Recebeu o comprovante pelo WhatsApp? Anexe aqui para conferência.</p></div>`:''}
-  ${i.status==='confirmada'?'':i.status==='encerrada'?`<div class="decisao"><button class="btn sec" data-dec="convidar" data-id="${i.id}">Convidar (abriu vaga)</button></div>`:d==='nao_desta_vez'?'':d==='reserva'?`<div class="decisao"><button class="btn pri" data-dec="confirmada" data-id="${i.id}">Confirmar presença</button></div>`:`<div class="decisao"><button class="btn pri" data-dec="confirmada" data-id="${i.id}">Confirmar presença</button><div class="row" style="margin-top:8px"><button class="mini" data-dec="reserva" data-id="${i.id}" style="min-height:44px">Reserva</button><button class="mini" data-dec="nao_desta_vez" data-id="${i.id}" style="min-height:44px">Não dessa vez</button></div></div>`}`;
+  ${i.status==='confirmada'||i.status==='cancelada'?'':i.status==='encerrada'?`<div class="decisao"><button class="btn sec" data-dec="convidar" data-id="${i.id}">Convidar (abriu vaga)</button></div>`:d==='nao_desta_vez'?'':d==='reserva'?`<div class="decisao"><button class="btn pri" data-dec="confirmada" data-id="${i.id}">Confirmar presença</button></div>`:`<div class="decisao"><button class="btn pri" data-dec="confirmada" data-id="${i.id}">Confirmar presença</button><div class="row" style="margin-top:8px"><button class="mini" data-dec="reserva" data-id="${i.id}" style="min-height:44px">Reserva</button><button class="mini" data-dec="nao_desta_vez" data-id="${i.id}" style="min-height:44px">Não dessa vez</button></div></div>`}`;
 };
 /* leitura automática das vagas na planta */
 async function detectarVagasImg(url){
@@ -3563,10 +3627,11 @@ document.addEventListener('click',async ev=>{
     finally{b.disabled=false}
     return;
   }
+  if(b.id==='ins-cancelar'){await abrirCancelamentoIndividual(b);return}
   if(d.cancelv){if(!await acessoFinanceiro()){toast('Acesso financeiro restrito');return}S.cancelEd=d.cancelv;go('org-cancel');return}
   if(b.id==='e-cancelar'){abrirCancelar(S.edForm);return}
   if(b.id==='e-descancel'){if(!await acessoFinanceiro()){toast('Acesso financeiro restrito');return}if(!confirm('Desfazer o cancelamento? A edição volta ao normal e as escolhas de reembolso/crédito são apagadas.'))return;const r=await sb.rpc('desfazer_cancelamento',{p_edicao:S.edForm.id});if(r.error){toast(erroMsg(r.error));return}toast('Cancelamento desfeito. Reabra as inscrições se precisar.');S.edForm={...S.edForm,cancelada_em:null};render();return}
-  if(d.reemb){if(!await acessoFinanceiro()){toast('Acesso financeiro restrito');return}const feito=d.feito==='1';if(feito&&!confirm('Declarar que a organização realizou a devolução? O recebimento continua aguardando confirmação do provedor.'))return;const r=await sb.rpc('marcar_reembolsado',{p_inscricao:d.reemb,p_feito:feito});if(r.error){toast(erroMsg(r.error));return}toast(feito?'Devolução declarada. Aguardando confirmação.':'Declaração retirada');await renderMantendo();return}
+  if(d.reemb){if(!await acessoFinanceiro(d.org||S.org?.id)){toast('Acesso financeiro restrito');return}const feito=d.feito==='1';if(feito&&!confirm('Declarar que a organização realizou a devolução? O recebimento continua aguardando confirmação do provedor.'))return;const r=await sb.rpc('marcar_reembolsado',{p_inscricao:d.reemb,p_feito:feito});if(r.error){toast(erroMsg(r.error));return}toast(feito?'Devolução declarada. Aguardando confirmação.':'Declaração retirada');await renderMantendo();return}
   if(d.copiapix){try{await navigator.clipboard.writeText(d.copiapix);toast('Pix copiado')}catch{toast(d.copiapix)}return}
   if(d.selecionar){S.orgEdicao=d.selecionar;if(S.novasEd?.[d.selecionar])S.filtroSel='novas';go('org-selecao');return}
   if(b.id==='e-ok'){const err=$('#e-err');err.textContent='';const data=$('#e-data').value;if(!data){err.textContent='Informe a data.';return}
