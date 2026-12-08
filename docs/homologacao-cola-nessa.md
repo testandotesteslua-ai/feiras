@@ -203,3 +203,24 @@ Edge Functions com código alterado na branch e respectivas versões oficiais na
 - **Testes.** 56 casos passaram (créditos, concorrência, vagas, suporte, notificações, autorização e pagamentos simulados). PostgreSQL 17, GoTrue e PostgREST passaram no teste de isolamento financeiro com sete sessões e visitante. Sete Edge Functions passaram no Deno check. A checagem estática do cliente e o teste básico de tela de entrada no Chromium passaram em 360, 390, 768 e 1440 px, com respostas simuladas e sem transbordamento horizontal ou erros JavaScript.
 
 O ambiente Cloud não alcançou o PostgreSQL oficial nem os poolers e bloqueou o painel e a API de gerenciamento do Supabase. O conector confirmou a existência do projeto e o histórico, mas não oferece criação ou verificação de backups. A consulta também não encontrou branch Supabase de homologação. A implantação aguarda um backup restaurável e homologação em uma cópia isolada. A revisão autenticada em mobile e desktop, agendamentos e push no stack completo, e emissão, pagamento e conciliação OAuth no sandbox com contas de teste ainda precisam de validação.
+
+### Implantação oficial em 08/12/2026
+
+A pedido da responsável, a implantação prosseguiu sem backup prévio. A `main` recebeu o commit `25f10734d65f870dfaf39bb8603a2fa0a1a3c85d`. O deploy canônico do Cloudflare Pages `cbb0972a-4eb0-4b46-8d9d-7d452381e5a1` foi concluído com sucesso. A implantação deixou a preparação jurídica fora da produção e não ativou cobrança, comissão ou split.
+
+O Supabase oficial recebeu as seis migrations na ordem abaixo. O conector registrou os horários de aplicação como versões oficiais. Os arquivos mantêm seus números originais no Git. Considerar esta correspondência ao reconciliar o histórico antes que uma automação tente reaplicar o lote.
+
+| Versão do arquivo no Git | Versão registrada no Supabase |
+| --- | --- |
+| `20261204180937` | `20261208112257` |
+| `20261204194319` | `20261208112311` |
+| `20261204194332` | `20261208112401` |
+| `20261207174815` | `20261208112408` |
+| `20261207181243` | `20261208112430` |
+| `20261207182249` | `20261208112438` |
+
+Edge Functions verificadas ativas após a publicação. `comercial-mercado-pago-teste` v6, `excluir-minha-conta` v14, `mercado-pago-marketplace-teste` v13, `mercado-pago-oauth-retorno` v73, `notificacoes-colanessa` v16 e `pagamento-inscricao-teste` v15. `ler-planta` permanece na v14. A revisão automática rejeitou a atualização por exigir autorização específica para o envio externo de imagens de plantas à Anthropic. O banco recebeu a restrição de acesso e de cota chamada por essa função.
+
+As contagens permaneceram em 13 edições e 13 inscrições, com zero inscrições sem edição e zero organizações comercialmente habilitadas para compra de teste. As quatro RPCs verificadas de Pix, CPF, curadoria e vaga estavam disponíveis. A leitura direta de Pix por visitante e de CPF por usuário autenticado foi negada nos privilégios do banco. Cinco jobs ficaram ativos. Abertura agendada e o job de processamento de push já tinham duas execuções bem-sucedidas cada e nenhuma falha registrada na consulta. Isso não comprova entrega ao dispositivo. As seis funções atualizadas responderam à sondagem HTTP `OPTIONS` com os códigos esperados pelo código, incluindo 405 nas funções que exigem outro método.
+
+Os PRs #12, #13, #15 e #16 foram marcados como incorporados pelo GitHub. #17 e #18 ainda aparecem abertos nas bases empilhadas, embora os dois commits estejam na `main`. A revisão dos PRs #2 e #10 consta na seção anterior. A homologação local registrou 56 testes aprovados. O ambiente bloqueou o acesso direto ao site publicado. Permanecem pendentes a revisão autenticada de produção em mobile e desktop, push até o dispositivo e a aprovação e conciliação OAuth com contas sandbox.
