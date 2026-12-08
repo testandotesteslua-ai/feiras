@@ -1,6 +1,6 @@
 // Função "ler-planta": recebe a foto do rascunho do local e devolve a planta pronta pro app.
 // Precisa do segredo ANTHROPIC_API_KEY no Supabase (Edge Functions → Secrets).
-import { createClient } from "npm:@supabase/supabase-js@2";
+import { createClient } from "npm:@supabase/supabase-js@2.117.2";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -8,7 +8,7 @@ const CORS = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 const resp = (corpo: unknown, status = 200) =>
-  new Response(JSON.stringify(corpo), { status, headers: { ...CORS, "Content-Type": "application/json" } });
+  new Response(JSON.stringify(corpo), { status, headers: { ...CORS, "Content-Type": "application/json", "Cache-Control": "no-store" } });
 
 const AREAS = ["entrada", "outra", "musica", "tattoo", "kids", "pintura", "roleta"];
 
@@ -50,6 +50,7 @@ function limpa(bruto: any, Wd?: number | null, Hd?: number | null) {
   };
   const itens: any[] = [];
   for (const i of Array.isArray(bruto?.itens) ? bruto.itens.slice(0, 120) : []) {
+    if (!i || typeof i !== "object") continue;
     if (i?.t === "tomada") { const x = num(i.x), y = num(i.y); if (x != null && y != null) itens.push({ t: "tomada", x: Math.max(0, Math.min(W, x)), y: Math.max(0, Math.min(H, y)) }); continue; }
     const r = dentro(i); if (r.w < 0.1 || r.h < 0.1) continue;
     if (i?.t === "fora") itens.push({ t: "fora", ...r, fixo: true });
@@ -78,15 +79,17 @@ Deno.serve(async (req) => {
     global: { headers: { Authorization: req.headers.get("Authorization") ?? "" } },
   });
   const { data: u } = await sb.auth.getUser();
-  if (!u?.user) return resp({ erro: "Entre na sua conta pra usar a leitura por IA." }, 401);
-  const uso = await sb.rpc("registrar_uso_ia", { p_limite: 15 });
-  if (uso.error) return resp({ erro: uso.error.message }, 429);
+  if (!u?.user || u.user.is_anonymous) return resp({ erro: "Entre na sua conta pra usar a leitura por IA." }, 401);
 
   let corpo: any;
   try { corpo = await req.json(); } catch { return resp({ erro: "Pedido inválido" }, 400); }
-  const m = /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(String(corpo?.imagem || ""));
+  const m = typeof corpo?.imagem === "string" &&
+    /^data:(image\/(?:jpeg|png|webp));base64,([a-z0-9+/]+={0,2})$/i.exec(corpo.imagem);
   if (!m) return resp({ erro: "Mande a foto do rascunho" }, 400);
   if (m[2].length > 7_000_000) return resp({ erro: "Foto grande demais" }, 413);
+  const uso = await sb.rpc("registrar_uso_ia", { p_limite: 15 });
+  if (uso.error?.code === "42501") return resp({ erro: "Leitura disponível para a organização do evento." }, 403);
+  if (uso.error) return resp({ erro: "Leitura indisponível agora. Confira seu limite diário e tente novamente." }, 429);
   const Wd = num(corpo?.W), Hd = num(corpo?.H);
   const vaga = Array.isArray(corpo?.vaga) ? corpo.vaga.map(num) : [2, 1.3];
 
@@ -106,7 +109,7 @@ Deno.serve(async (req) => {
     }),
   });
   if (!r.ok) {
-    console.error("IA falhou", r.status, await r.text());
+    console.error("IA falhou", r.status);
     return resp({ erro: "A IA não respondeu agora. Tente de novo em instantes." }, 502);
   }
   const j = await r.json();

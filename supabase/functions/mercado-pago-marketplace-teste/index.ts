@@ -33,7 +33,8 @@ async function mp(path: string, options: RequestInit) {
 function checkoutLink(value: unknown) {
   if (typeof value !== "string") return null;
   const url = new URL(value);
-  if (url.protocol !== "https:" || !["www.mercadopago.com.br", "sandbox.mercadopago.com.br"].includes(url.hostname)) return null;
+  if (url.username || url.password ||
+      !["https://www.mercadopago.com.br", "https://sandbox.mercadopago.com.br"].includes(url.origin)) return null;
   return url.toString();
 }
 
@@ -118,23 +119,20 @@ Deno.serve(async (request) => {
 
     const checkouts = [];
     const comparison = crypto.randomUUID();
-    for (const [variant, fee] of [["sem-comissao", 0], ["com-comissao", 1]] as const) {
-      stage = "preferência " + variant;
-      try {
-        const reference = "colanessa-marketplace-teste-" + comparison + "-" + variant;
-        const preference = await mp("/checkout/preferences", {
-          method: "POST", headers,
-          body: JSON.stringify({
-            items: [{ title: "Cola Nessa - Inscrição de teste", quantity: 1, currency_id: "BRL", unit_price: 10 }],
-            external_reference: reference,
-            ...(fee > 0 ? { marketplace_fee: fee } : {}),
-          }),
-        });
-        checkouts.push({ teste: variant, comissao_brl: fee, referencia: reference,
-          preferencia_id: preference.id, checkout: checkoutLink(preference.init_point) });
-      } catch (error) {
-        checkouts.push({ teste: variant, erro: "Falha ao criar preferência.", status_mp: safeStatus(error) });
-      }
+    stage = "preferência sem-comissao";
+    try {
+      const reference = "colanessa-marketplace-teste-" + comparison + "-sem-comissao";
+      const preference = await mp("/checkout/preferences", {
+        method: "POST", headers,
+        body: JSON.stringify({
+          items: [{ title: "Cola Nessa - Inscrição de teste", quantity: 1, currency_id: "BRL", unit_price: 10 }],
+          external_reference: reference,
+        }),
+      });
+      checkouts.push({ teste: "sem-comissao", comissao_brl: 0, referencia: reference,
+        preferencia_id: preference.id, checkout: checkoutLink(preference.init_point) });
+    } catch (error) {
+      checkouts.push({ teste: "sem-comissao", erro: "Falha ao criar preferência.", status_mp: safeStatus(error) });
     }
     return json({ aplicacao: appId, vendedor: seller, valor_brl: 10, checkouts }, 200, cleared);
   } catch (error) {
