@@ -178,12 +178,21 @@ async function liquidarVerificado(id: string, vendedor: string, pagamento: Recor
 async function conciliar(req: Request, origin: string) {
   const jwt = req.headers.get("authorization");
   if (!jwt?.startsWith("Bearer ")) throw new ErroHttp(401, "Entre para continuar");
-  const { pedido } = await req.json();
+  const { pedido, pagamento: idPagamento } = await req.json();
   if (typeof pedido !== "string" || !UUID.test(pedido)) throw new ErroHttp(400, "Pedido inválido");
+  if (idPagamento !== undefined && (typeof idPagamento !== "string" || !MP_ID.test(idPagamento))) {
+    throw new ErroHttp(400, "Número da operação inválido");
+  }
   const interno = await rpc("cn_comercial_pedido_para_conciliar", { p_pedido: pedido }, jwt);
   if (!interno) throw new ErroHttp(404, "Pedido sem checkout iniciado");
   const vendedor = await validarVendedor();
   const referencia = REFERENCE + pedido;
+  if (idPagamento) {
+    const pagamento = await mp("/v1/payments/" + idPagamento);
+    const corresponde = pagamento.external_reference === referencia;
+    const processado = corresponde && await liquidarVerificado(idPagamento, vendedor, pagamento);
+    return responder(200, { encontrados: Number(corresponde), processados: Number(processado), falhas: 0 }, origin);
+  }
   const consulta = new URLSearchParams({
     sort: "date_created", criteria: "desc", range: "date_created", external_reference: referencia,
     begin_date: new Date(interno.criado_em).toISOString(), end_date: new Date().toISOString(), limit: "10",

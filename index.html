@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="color-scheme" content="light">
 <meta name="theme-color" content="#10083D">
-<meta name="app-versao" content="202612080830">
+<meta name="app-versao" content="202612081129">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Colanessa · expositores e eventos</title>
@@ -2026,7 +2026,13 @@ TELAS['org-planos']=async()=>{
       ${compras_teste&&o.modalidade!=='experimental'?`<button class="btn sec" data-cn-comprar="${esc(o.codigo)}" data-cn-valor="${esc(o.lancamento_centavos)}" data-cn-org="${esc(org)}">Abrir checkout de teste</button>`:''}
     </section>`).join('')}
     <section class="painel"><h2>Histórico de pedidos</h2>
-      ${(pedidos||[]).map(p=>`<div class="kv"><span>${esc(p.nome)} · ${esc(estados[p.estado]||p.estado)}</span><b>${mpReais(p.valor_centavos)}</b></div>`).join('')||'<p class="sub">Nenhum pedido.</p>'}
+      ${S.admin&&compras_teste?`<label for="cn-comercial-operacao">Número da operação sandbox</label>
+      <input id="cn-comercial-operacao" inputmode="numeric" maxlength="24" autocomplete="off">
+      <p id="cn-comercial-conciliacao-status" class="sub" role="status"></p>`:''}
+      ${(pedidos||[]).map(p=>`<div class="kv"><span>${esc(p.nome)} · ${esc(estados[p.estado]||p.estado)}
+      <small style="display:block">${esc(new Date(p.criado_em).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}))} · Pedido …${esc(p.id.slice(-8))}</small></span>
+      <b>${mpReais(p.valor_centavos)}</b></div>
+      ${S.admin&&compras_teste&&p.estado==='aberto'?`<button class="mini" data-cn-conciliar="${esc(p.id)}" data-cn-org="${esc(org)}">Verificar pagamento</button>`:''}`).join('')||'<p class="sub">Nenhum pedido.</p>'}
       <button class="mini" data-go="org-planos">Atualizar pedidos</button>
     </section>`;
 };
@@ -3267,6 +3273,33 @@ document.addEventListener('click',async ev=>{
   if(d.cnStep){const f=S.cnFluxo||(S.cnFluxo={});if(d.cnStep==='categoria'&&Object.hasOwn(cnCategorias,d.cnVal)){S.cnFluxo={categoria:d.cnVal}}else if(d.cnStep==='edicao'&&f.categoria==='evento'&&(d.cnVal==='sem'||(S.cnEdicoes||[]).some(e=>e.edicao_id===d.cnVal))){f.edicao=d.cnVal;delete f.assunto}else if(d.cnStep==='assunto'&&(cnAssuntos[f.categoria]||[]).includes(d.cnVal)){f.assunto=d.cnVal}$('#cn-fluxo').innerHTML=cnFluxo();return}
   if(d.cnVoltar){const f=S.cnFluxo||{};if(d.cnVoltar==='categoria')S.cnFluxo={};else if(d.cnVoltar==='edicao'){delete f.edicao;delete f.assunto}else if(d.cnVoltar==='assunto')delete f.assunto;$('#cn-fluxo').innerHTML=cnFluxo();return}
   if(b.id==='cn-enviar'){const f=S.cnFluxo||{},categoria=f.categoria,assunto=f.assunto;if(!(cnAssuntos[categoria]||[]).includes(assunto)||(categoria==='evento'&&!f.edicao)){toast('Selecione o assunto');return}const tipo=categoria==='denuncia'?'denuncia':'suporte',descricao=$('#cn-descricao').value.trim()||'Atendimento iniciado pelo menu de assuntos.';if(descricao.length<5){toast('Acrescente um pouco mais de detalhe ou deixe em branco');return}b.disabled=true;try{const {data,error}=await sb.from('cn_chamados').insert({tipo,assunto,descricao,categoria,perfil_origem:S.papel==='organizadora'?'organizadora':'expositor',organizacao_origem_id:S.papel==='organizadora'?S.org?.id:null,edicao_id:categoria==='evento'&&f.edicao!=='sem'?f.edicao:null}).select('id').single();if(error)throw error;S.cnFluxo={};S.cnChat=data.id;S.cnChatAdmin=false;toast('Atendimento iniciado');go('cn-chat')}catch(e){toast(erroMsg(e))}finally{b.disabled=false}return}
+  if(d.cnConciliar){
+    if(!S.admin||S.tela!=='org-planos'||S.org?.id!==d.cnOrg)return;
+    const status=$('#cn-comercial-conciliacao-status');
+    const pagamento=$('#cn-comercial-operacao').value.trim();
+    if(!/^\d{1,24}$/.test(pagamento)){status.textContent='Informe o número da operação do Mercado Pago.';return}
+    const botoes=document.querySelectorAll('[data-cn-conciliar]');
+    botoes.forEach(botao=>botao.disabled=true);
+    status.textContent='Consultando o pagamento no Mercado Pago…';
+    try{
+      const {data,error}=await sb.functions.invoke('comercial-mercado-pago-teste/conciliar',{
+        body:{pedido:d.cnConciliar,pagamento}
+      });
+      if(error){
+        const detalhe=await error.context?.json?.().catch(()=>null);
+        throw new Error(detalhe?.erro||'Não foi possível consultar o pagamento de teste.');
+      }
+      if(!data.encontrados){status.textContent='Essa operação não corresponde ao pedido selecionado.';return}
+      if(!data.processados){status.textContent='A operação foi encontrada, mas não atendeu às regras de conciliação sandbox.';return}
+      if(S.tela==='org-planos'&&S.org?.id===d.cnOrg){
+        await renderMantendo();
+        const aviso=$('#cn-comercial-conciliacao-status');
+        if(aviso)aviso.textContent='Operação verificada. Confira a situação do pedido e os créditos acima.';
+      }
+    }catch(e){status.textContent=erroMsg(e)}
+    finally{botoes.forEach(botao=>botao.disabled=false)}
+    return;
+  }
   if(d.cnComprar){
     if(S.tela!=='org-planos'||S.org?.id!==d.cnOrg)return;
     const botoes=[...document.querySelectorAll('[data-cn-comprar]')];

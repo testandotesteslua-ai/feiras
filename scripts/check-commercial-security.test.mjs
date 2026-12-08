@@ -85,3 +85,52 @@ test('notificação sem assinatura e conciliação por não admin ficam bloquead
   });
   assert.equal((await atender(consulta)).status,403);
 });
+
+test('conciliação por operação consulta apenas a transação indicada e exige referência sandbox',async t=>{
+  const pagamento='192931547853';
+  const referencia='cn-comercial-teste:'+pedido;
+  const confirmado={
+    id:pagamento,collector_id:12345,external_reference:referencia,live_mode:false,currency_id:'BRL',
+    payment_type_id:'credit_card',transaction_amount:29.9,status:'approved',date_last_updated:'2026-12-08T14:17:23Z',
+  };
+  let atual={...confirmado}, liquidacoes=0;
+  t.mock.method(globalThis,'fetch',async(input,init)=>{
+    const route=new URL(input).pathname;
+    if(route.endsWith('/cn_comercial_pedido_para_conciliar')){
+      if(init.headers.Authorization!=='Bearer admin-fixture')return Response.json({}, {status:403});
+      assert.deepEqual(JSON.parse(init.body),{p_pedido:pedido});
+      return Response.json({criado_em:'2026-12-08T14:17:00Z'});
+    }
+    if(route==='/users/me')return Response.json({id:12345,nickname:'TESTUSER12345',site_id:'MLB'});
+    if(route==='/v1/payments/'+pagamento){
+      assert.equal(init.body,undefined);
+      return Response.json(atual);
+    }
+    if(route.endsWith('/cn_comercial_liquidar_teste')){
+      assert.equal(init.headers.Authorization,'Bearer service-fixture');
+      const dados=JSON.parse(init.body);
+      assert.equal(dados.p_pedido,pedido);
+      assert.equal(dados.p_pagamento,pagamento);
+      assert.equal(dados.p_valor,2990);
+      assert.equal(dados.p_meio,'cartao');
+      liquidacoes++;
+      return Response.json('confirmado');
+    }
+    assert.fail('Rota inesperada: '+route);
+  });
+  const consultar=(token='admin-fixture',id=pagamento)=>atender(new Request(edge+'/conciliar',{
+    method:'POST',headers:{Origin:site,Authorization:'Bearer '+token},body:JSON.stringify({pedido,pagamento:id}),
+  }));
+  assert.equal((await consultar('colaborador-fixture')).status,403);
+  assert.equal((await consultar('admin-fixture','operação inválida')).status,400);
+  atual={...confirmado,external_reference:'pedido-diferente'};
+  assert.deepEqual(await (await consultar()).json(),{encontrados:0,processados:0,falhas:0});
+  for(const campos of [{live_mode:true},{collector_id:4321},{payment_type_id:'account_money'}]){
+    atual={...confirmado,...campos};
+    assert.deepEqual(await (await consultar()).json(),{encontrados:1,processados:0,falhas:0});
+  }
+  assert.equal(liquidacoes,0);
+  atual=confirmado;
+  assert.deepEqual(await (await consultar()).json(),{encontrados:1,processados:1,falhas:0});
+  assert.equal(liquidacoes,1);
+});
