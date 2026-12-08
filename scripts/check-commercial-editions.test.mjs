@@ -17,6 +17,8 @@ const publicationMigrationName = readdirSync(new URL('../supabase/migrations/', 
   .find((name) => name.endsWith('_publicar_edicao_com_previa_de_creditos.sql'));
 const cancellationMigrationName = readdirSync(new URL('../supabase/migrations/', import.meta.url))
   .find((name) => name.endsWith('_cancelar_inscricao_individual.sql'));
+const releaseMigrationName = readdirSync(new URL('../supabase/migrations/', import.meta.url))
+  .find((name) => name.endsWith('_liberar_reserva_cancelamento_edicao.sql'));
 const historic = readdirSync(new URL('../supabase/historico-remoto/', import.meta.url))
   .filter((name) => name.includes('_cn_comercial_')).sort();
 const today = "(clock_timestamp() at time zone 'America/Sao_Paulo')::date";
@@ -89,6 +91,7 @@ before(async () => {
   db(read('../supabase/migrations/' + publicationMigrationName));
   db(read('./fixtures/cancelamento-inscricao.sql'));
   db(read('../supabase/migrations/' + cancellationMigrationName));
+  db(read('../supabase/migrations/' + releaseMigrationName));
   db(`create function public.trg_fixture_aplicar_creditos() returns trigger language plpgsql security definer as
     'begin if new.status = ''confirmada'' then perform public.aplicar_creditos_marca(new.marca_id); end if; return null; end';
     create trigger trg_fixture_aplicar_creditos after update of status on public.inscricoes
@@ -580,4 +583,42 @@ test('cancelamento individual preserva histórico, vaga, reservas e devolução 
   assert.equal(db(`select count(*) from cn_notificacoes.fila where evento->>'inscricao_id'=${sqlId(1701)}::text;`),'1');
   assert.equal(db(`select user_id from public.push_destinatarios('inscricao_cancelada',${sqlId(1701)},${sqlId(edition)});`),id(80));
   assert.equal(countMoves(edition,`m.chave = 'devolucao:' || ${sqlId(1701)}::text`),'1');
+});
+
+test('cancelamento antes do evento libera a reserva devolvida sem estornar a publicação usada', () => {
+  const org = 18, owner = 38, paid = 180, pristine = 181, active = 182;
+  db(`insert into public.organizacoes values (${sqlId(org)},'ativa');
+    insert into public.membros_organizacao(organizacao_id,user_id,papel,pode_editar_dados,pode_financas)
+      values (${sqlId(org)},${sqlId(owner)},'dona',true,true);
+    ${credit(org,'edicao',3)} ${credit(org,'expositor',50)}`);
+  db(ed(183, org, {open:true, capacity:1}), owner); // Usa a publicação experimental.
+  db(ed(paid, org, {open:true, capacity:10}), owner);
+  db(ins(1801, paid));
+  db(decide(1801), owner);
+  db(`select public.cn_cancelar_inscricao_individual(${sqlId(1801)},'Cancelamento fictício','nada',0);`, owner);
+  assert.equal(balance(org, 'expositor'), '40');
+  assert.equal(countMoves(paid, "m.operacao='devolucao'"), '1');
+
+  db(cancellation(paid), owner);
+  assert.equal(balance(org, 'expositor'), '50');
+  assert.equal(balance(org, 'edicao'), '2');
+  assert.equal(countMoves(paid, "m.operacao='liberacao' and r.tipo='expositor' and m.quantidade=10"), '1');
+  assert.equal(countMoves(paid, "m.operacao='liberacao' and r.tipo='edicao'"), '0');
+  assert.equal(regStatus(1801), 'cancelada');
+  assert.equal(db(`select cn_comercial.liberar_edicao_cancelada(${sqlId(org)},${sqlId(paid)});`), 'f');
+  assert.equal(balance(org, 'expositor'), '50');
+  rejected(`update public.edicoes set cancelada_em=null where id=${sqlId(paid)};`, owner, '22023');
+
+  db(ed(pristine, org, {open:true, capacity:10}), owner);
+  db(cancellation(pristine), owner);
+  assert.equal(balance(org, 'expositor'), '50');
+  assert.equal(balance(org, 'edicao'), '2');
+  assert.equal(countMoves(pristine, "m.operacao='liberacao' and r.tipo='edicao'"), '1');
+
+  db(ed(active, org, {open:true, capacity:10}), owner);
+  db(ins(1821, active));
+  db(decide(1821), owner);
+  db(cancellation(active), owner);
+  assert.equal(balance(org, 'expositor'), '40');
+  assert.equal(countMoves(active, "m.operacao='liberacao'"), '0');
 });
