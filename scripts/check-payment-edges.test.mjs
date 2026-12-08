@@ -7,6 +7,9 @@ const organization = "efbef4e2-687c-4d21-9dd6-502fc377bd71";
 const inscription = "11111111-1111-4111-8111-111111111111";
 const reference = "22222222-2222-4222-8222-222222222222";
 const paymentId = "98765";
+const otherOrg = "33333333-3333-4333-8333-333333333333";
+const otherEdition = "44444444-4444-4444-8444-444444444444";
+const otherSeller = "987654321";
 const signatureKey = "local-test-fixture";
 const sourceSignatureKey = "local-source-fixture";
 const legacySignatureKey = "local-legacy-fixture";
@@ -30,6 +33,7 @@ globalThis.Deno = {
     MERCADO_PAGO_CLIENT_SECRET: "fixture-secret",
     MERCADO_PAGO_MARKETPLACE_CLIENT_SECRET: "fixture-marketplace-secret",
     MERCADO_PAGO_TEST_ACCESS_TOKEN: "TEST-fixture",
+    MERCADO_PAGO_OAUTH_TEST_SCOPES: JSON.stringify({ [otherOrg]: { edition: otherEdition, seller: otherSeller } }),
     MERCADO_PAGO_CHECKOUT_SOURCE_WEBHOOK_SECRET: sourceSignatureKey,
     MERCADO_PAGO_CHECKOUT_WEBHOOK_SECRET: signatureKey,
     MERCADO_PAGO_WEBHOOK_TEST_SECRET: legacySignatureKey,
@@ -295,4 +299,119 @@ test("webhook de preferência OAuth consulta o pagamento com a credencial da org
   });
   assert.equal((await handlePayment(new Request(url, request))).status, 200);
   assert.equal(actions.length, 1);
+});
+
+test("segunda organização renova seu OAuth e pausa apenas novos checkouts", async (t) => {
+  let row;
+  let saved;
+  let renewals = 0;
+  let preferences = 0;
+  let foreignReference = false;
+  const reconciled = [];
+  const ownAuth = "Bearer organizer-fixture";
+  t.mock.method(globalThis, "fetch", async (input, init) => {
+    const url = new URL(input);
+    const body = init.body ? JSON.parse(init.body) : null;
+    if (url.pathname === "/auth/v1/user") return Response.json({ id: inscription });
+    if (url.pathname === "/rest/v1/mp_oauth_tentativas_teste") {
+      return Response.json([{ organizacao_id: otherOrg, user_id: inscription }]);
+    }
+    if (url.pathname === "/rest/v1/organizacoes") return Response.json([{ id: otherOrg }]);
+    if (url.pathname === "/rest/v1/mp_conexoes_teste") {
+      if (init.method === "POST") {
+        assert.equal(body.organizacao_id, otherOrg);
+        row = body;
+        return new Response(null, { status: 204 });
+      }
+      assert.equal(url.searchParams.get("organizacao_id"), "eq." + otherOrg);
+      if (init.method === "PATCH") {
+        if (url.searchParams.get("token_cifrado") !== "eq." + row.token_cifrado) return Response.json([]);
+        row = { ...row, ...body };
+      }
+      return Response.json(row ? [row] : []);
+    }
+    if (url.pathname === "/oauth/token") {
+      assert.equal(body.test_token, "true");
+      if (body.grant_type === "refresh_token") {
+        assert.equal(body.refresh_token, "refresh-fixture");
+        renewals++;
+        return Response.json({ user_id: otherSeller, access_token: "TEST-second-rotated",
+          refresh_token: "refresh-fixture-rotated", expires_in: 3600 });
+      }
+      return Response.json({ user_id: otherSeller, access_token: "TEST-second",
+        refresh_token: "refresh-fixture", expires_in: 10 });
+    }
+    if (url.pathname === "/users/me") {
+      assert.match(init.headers.Authorization, /^Bearer TEST-second/);
+      return Response.json({ id: otherSeller, tags: ["test_user"] });
+    }
+    if (url.pathname === "/rest/v1/rpc/mp_dados_inscricao_teste") {
+      return Response.json({ edicao_id: otherEdition, status: "confirmada",
+        edicoes: { organizacao_id: otherOrg, preco_2m: 10 } });
+    }
+    if (url.pathname === "/rest/v1/mp_inscricoes_checkout_teste") return Response.json([]);
+    if (url.pathname === "/rest/v1/mp_checkout_inscricoes") {
+      if (init.method === "POST") {
+        assert.equal(body.organizacao_id, otherOrg);
+        assert.equal(body.vendedor_id, otherSeller);
+        saved = { ...charge, ...body, preferencia_id: null };
+        return Response.json([saved]);
+      }
+      if (init.method === "PATCH") {
+        saved = { ...saved, ...body };
+        return new Response(null, { status: 204 });
+      }
+      return Response.json(saved ? [saved] : []);
+    }
+    if (url.pathname === "/v1/payments/" + paymentId) {
+      assert.equal(init.headers.Authorization, "Bearer TEST-second-rotated");
+      return Response.json({
+        id: paymentId, live_mode: false, currency_id: "BRL", collector_id: otherSeller,
+        external_reference: foreignReference ? inscription : reference, transaction_amount: 10, status: "approved",
+      });
+    }
+    if (url.pathname === "/rest/v1/rpc/mp_registrar_pagamento_inscricao") {
+      reconciled.push(body);
+      return Response.json("confirmado");
+    }
+    if (url.pathname === "/checkout/preferences/" + charge.preferencia_id && init.method === "PUT") {
+      assert.equal(init.headers.Authorization, "Bearer TEST-second-rotated");
+      return Response.json({});
+    }
+    if (url.pathname === "/checkout/preferences" && init.method === "POST") {
+      assert.equal(init.headers.Authorization, "Bearer TEST-second-rotated");
+      preferences++;
+      return Response.json({ ...preference, collector_id: otherSeller });
+    }
+    throw new Error("Chamada inesperada: " + url.pathname);
+  });
+  const connected = await handlePayment(new Request(edge + "?code=fixture&state=" + reference + inscription));
+  assert.match(connected.headers.get("location"), /mp-conexao=conectada/);
+  assert.match(row.token_cifrado, /^checkout-oauth:v2:/);
+  const request = (acao) => new Request(edge, {
+    method: "POST", headers: { Authorization: ownAuth },
+    body: JSON.stringify({ acao, inscricao: inscription, organizacao: otherOrg }),
+  });
+  const emitted = await handlePayment(request("inscricao-checkout"));
+  assert.equal(emitted.status, 200);
+  assert.equal((await emitted.json()).checkout, checkout);
+  assert.equal(renewals, 1);
+  assert.equal(preferences, 1);
+  assert.deepEqual(await (await handlePayment(request("desconectar"))).json(), { desconectada: true });
+  const notify = async () => {
+    const { request } = webhook();
+    const url = new URL(request.url);
+    url.searchParams.set("oauth", "1");
+    return handlePayment(new Request(url, request));
+  };
+  foreignReference = true;
+  assert.equal((await notify()).status, 200);
+  assert.deepEqual(reconciled, []);
+  foreignReference = false;
+  assert.equal((await notify()).status, 200);
+  assert.equal(reconciled.length, 1);
+  assert.equal(reconciled[0].p_vendedor, otherSeller);
+  saved = null;
+  assert.equal((await (await handlePayment(request("inscricao-checkout"))).json()).disponivel, false);
+  assert.equal(preferences, 1);
 });

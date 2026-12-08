@@ -158,3 +158,11 @@ A captura de Atividade do Comprador 2 mostra três compras de R$ 10,00 aprovadas
 ### Reteste com uma edição nova
 
 Em 3 de dezembro de 2026 às 15h39 de Brasília, a edição **TESTE · Reteste OAuth Feira A** emitiu a preferência `3870233502-aa467576-eed3-4ec4-b2de-295aabc43183` via OAuth para a inscrição da Luana Frana Tattoo, no valor de R$ 10,00 e com o vendedor de teste `3870233502`. A preferência abriu no sandbox. A tentativa terminou na página de exceção do checkout, com a mensagem “Tivemos um problema” e código começando por `COW00`. A consulta posterior ao Supabase confirmou estado `novo`, sem identificador de pagamento e com a inscrição em aberto. A falha se repetiu em uma inscrição sem checkout anterior. Ainda falta identificar a causa no Mercado Pago e validar uma aprovação via OAuth.
+
+### Homologação com mais de uma organização de teste
+
+O checkout direto da Feira A segue fora do escopo OAuth, exceto na edição dedicada já homologada para emissão. Para incluir uma segunda organização na homologação, configure no backend `MERCADO_PAGO_OAUTH_TEST_SCOPES` com um objeto JSON que associa o ID da organização aos campos `edition` e `seller`. Use o ID de uma edição de homologação da organização e o ID de uma conta vendedora de teste exclusiva dessa organização. Em produção, a configuração precisa continuar ausente até a validação em ambiente de teste.
+
+O backend verifica a conta e sua marca de teste, seleciona a credencial pela organização e pelo vendedor da cobrança e confirma a referência retornada pelo Mercado Pago antes de conciliar. Novos consentimentos que retornam `refresh_token` permitem renovar a credencial ao usá-la perto do vencimento. O botão **Desconectar de novos checkouts** bloqueia novas emissões daquela organização e mantém a autorização para conciliar cobranças já emitidas. Essa ação não revoga a autorização no Mercado Pago.
+
+A validação no sandbox depende do diagnóstico da preferência `3870233502-6bd2b7f3-db7f-4764-a7d1-300d46fab9ac`. Depois, use duas contas vendedoras de teste diferentes e confirme uma aprovação em cada organização, o recebimento na conta esperada, a baixa automática e a separação entre as cobranças. A suíte simulada também verifica renovação, rejeição de referência divergente e conciliação de cobrança anterior após a desconexão de novos checkouts.

@@ -99,10 +99,10 @@ async function receive(url: URL) {
   });
   if (!attempt || !await canConnect(attempt.user_id, attempt.organizacao_id)) return back("invalida");
   if (!code || url.searchParams.has("error")) return back("cancelada");
-  const sandbox = attempt.organizacao_id === pilotOrganization;
-  const oauthClientId = sandbox ? marketplaceClientId : clientId;
-  const oauthClientSecret = sandbox ? marketplaceClientSecret : clientSecret;
-  if (!oauthClientId || !oauthClientSecret || !clientSecret) return back("configuracao");
+  const configuredSeller = testScope(attempt.organizacao_id)?.seller;
+  const sandbox = !!configuredSeller;
+  const { id: oauthClientId, secret: oauthClientSecret, testToken } = oauthApplication(attempt.organizacao_id);
+  if (!oauthClientId || !oauthClientSecret) return back("configuracao");
   const connectionFilter = "?organizacao_id=eq." + attempt.organizacao_id;
   const [current] = sandbox ? await database(connections + connectionFilter + "&select=vendedor_id") : [];
   const token = await requestJson(mercadoPago + "/oauth/token", {
@@ -110,18 +110,19 @@ async function receive(url: URL) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       client_id: oauthClientId, client_secret: oauthClientSecret, grant_type: "authorization_code",
-      code, redirect_uri: callback, test_token: "false",
+      code, redirect_uri: callback, test_token: sandbox ? testToken : "false",
     }),
   });
   const seller = String(token?.user_id ?? "");
   // Checkout Pro test accounts can have APP_USR credentials. Verify the account
   // against the dedicated test seller before accepting this OAuth exchange.
-  if ((sandbox && (seller !== pilotSellerId || (current && seller !== current.vendedor_id))) ||
+  if ((sandbox && (seller !== configuredSeller || (current && seller !== current.vendedor_id))) ||
       !/^[0-9]+$/.test(seller) || !Number.isFinite(token?.expires_in) || token.expires_in <= 0 ||
       !await isTestSeller(token?.access_token, seller)) return back("ambiente");
 
   const credentials = {
-    token_cifrado: (sandbox ? pilotOAuthPrefix : "orders:") + await encryptToken(token.access_token, attempt.organizacao_id),
+    token_cifrado: sandbox ? await sealOAuth(token, attempt.organizacao_id) :
+      "orders:" + await encryptToken(token.access_token, attempt.organizacao_id),
     expira_em: new Date(Date.now() + token.expires_in * 1000).toISOString(),
   };
   if (current) {
@@ -170,7 +171,7 @@ function readWebhookSecret(name: string) {
   return value && !/^[*•●·.]+$/u.test(value) ? value : undefined;
 }
 
-// Registrations in this function use only the verified pilot seller. A notification may
+// Registration payments use verified test sellers. A notification may
 // be signed by the application that issued the preference or by the dashboard simulator.
 const webhookSecrets = [
   readWebhookSecret("MERCADO_PAGO_MARKETPLACE_WEBHOOK_SECRET"),
@@ -180,16 +181,16 @@ const webhookSecrets = [
 ].filter((secret): secret is string => Boolean(secret));
 const webhookKeys = [...new Set(webhookSecrets)].map((secret) =>
   crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]));
-// The existing Feira A is the pilot organization. Sandbox payments never update other events.
+// Feira A retains its direct-credential pilot outside the dedicated OAuth edition.
 const pilotOrganization = "efbef4e2-687c-4d21-9dd6-502fc377bd71";
 const webhookOnlyPilotEdition = "19c90905-8da5-43f9-99a3-c4b397da7118";
 const pilotSellerId = "3870233502";
-const oauthTestEditions = new Set([
+const oauthTestEditions = [
   "ceb085f8-550d-4d59-80a8-3f788c481d65",
   "6b3a34f5-2916-42d6-b3e5-3c14316438c7",
   "6a93aeac-57dd-4605-af48-76b86eea4ea9",
   "6a98f37a-5be1-49e3-b0dd-5b23f32fdeba",
-]);
+];
 const pilotOAuthPrefix = "checkout-oauth:";
 const pilotTestToken = Deno.env.get("MERCADO_PAGO_TEST_ACCESS_TOKEN")?.trim();
 const preferenceId = /^[0-9]+-[a-z0-9-]+$/i;
@@ -200,23 +201,103 @@ function activeConnection(row: any) {
     (row.token_cifrado?.startsWith("orders:") || row.token_cifrado?.startsWith(pilotOAuthPrefix));
 }
 
-async function pilotOAuthConnection() {
-  const [row] = await database(connections + "?organizacao_id=eq." + pilotOrganization +
-    "&select=vendedor_id,token_cifrado,expira_em");
-  return row?.vendedor_id === pilotSellerId && activeConnection(row) &&
-    row.token_cifrado.startsWith(pilotOAuthPrefix) ? row : null;
+// Additional test editions and their sellers are bound to organizations on the server.
+function testScope(org: string): { editions: string[]; seller: string } | null {
+  if (org === pilotOrganization) return { editions: oauthTestEditions, seller: pilotSellerId };
+  try {
+    const scopes = JSON.parse(Deno.env.get("MERCADO_PAGO_OAUTH_TEST_SCOPES") ?? "{}");
+    const entry = scopes?.[org];
+    return uuid.test(entry?.edition ?? "") && typeof entry?.seller === "string" &&
+      numericId.test(entry.seller) && entry.seller !== pilotSellerId &&
+      Object.values(scopes).filter((item: any) => item?.seller === entry.seller).length === 1 ? { editions: [entry.edition], seller: entry.seller } : null;
+  } catch { return null; }
 }
 
-async function pilotPaymentHeaders(connection?: any) {
-  const token = connection ? await decryptToken(
-    connection.token_cifrado.slice(pilotOAuthPrefix.length), pilotOrganization,
-  ) : pilotTestToken;
-  return await isTestSeller(token, pilotSellerId) ? { Authorization: "Bearer " + token } : null;
+function oauthApplication(org: string) {
+  return org === pilotOrganization
+    ? { id: marketplaceClientId, secret: marketplaceClientSecret, testToken: "false" }
+    : { id: clientId, secret: clientSecret, testToken: "true" };
+}
+
+const renewablePrefix = pilotOAuthPrefix + "v2:";
+const pausedPrefix = "paused:";
+
+function connectionState(value: string) {
+  const paused = value.startsWith(pausedPrefix);
+  if (paused) value = value.slice(pausedPrefix.length);
+  const lease = /^refreshing:(\d+):/.exec(value);
+  return { paused, leaseUntil: lease ? Number(lease[1]) : 0, value: lease ? value.slice(lease[0].length) : value };
+}
+
+async function sealOAuth(token: any, org: string) {
+  if (typeof token.refresh_token !== "string" || !token.refresh_token) {
+    return pilotOAuthPrefix + await encryptToken(token.access_token, org);
+  }
+  return renewablePrefix + await encryptToken(JSON.stringify({
+    access: token.access_token, refresh: token.refresh_token,
+  }), org);
+}
+
+async function oauthConnection(org: string, seller: string, existing = true) {
+  const [row] = await database(connections + "?organizacao_id=eq." + org +
+    "&vendedor_id=eq." + seller + "&select=vendedor_id,token_cifrado,expira_em");
+  if (row?.vendedor_id !== seller || typeof row.token_cifrado !== "string") return null;
+  const state = connectionState(row.token_cifrado);
+  if (!state.value.startsWith(pilotOAuthPrefix) || (state.paused && !existing)) return null;
+  return Date.parse(row.expira_em) > Date.now() || state.value.startsWith(renewablePrefix) ? row : null;
+}
+
+function updateOAuth(org: string, previous: string, changes: object) {
+  return database(connections + "?" + new URLSearchParams({
+    organizacao_id: "eq." + org, token_cifrado: "eq." + previous,
+  }), {
+    method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify(changes),
+  });
+}
+
+async function oauthAccessToken(org: string, row: any): Promise<string | null> {
+  const state = connectionState(row.token_cifrado);
+  const renewable = state.value.startsWith(renewablePrefix);
+  const expires = Date.parse(row.expira_em);
+  const cleartext = await decryptToken(state.value.slice(
+    renewable ? renewablePrefix.length : pilotOAuthPrefix.length,
+  ), org);
+  if (!renewable) return expires > Date.now() ? cleartext : null;
+  const { access, refresh } = JSON.parse(cleartext);
+  if (expires > Date.now() + 60_000) return access;
+  const { id, secret, testToken } = oauthApplication(org);
+  if (state.leaseUntil > Date.now() || !id || !secret) return null;
+  const prefix = state.paused ? pausedPrefix : "";
+  const lease = prefix + "refreshing:" + (Date.now() + 30_000) + ":" + state.value;
+  const [claimed] = await updateOAuth(org, row.token_cifrado, { token_cifrado: lease });
+  if (!claimed) return null;
+  const token = await requestJson(mercadoPago + "/oauth/token", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      client_id: id, client_secret: secret, grant_type: "refresh_token",
+      refresh_token: refresh, test_token: testToken,
+    }),
+  });
+  if (String(token?.user_id ?? "") !== row.vendedor_id || !Number.isFinite(token?.expires_in) ||
+      token.expires_in <= 0 || typeof token.access_token !== "string" ||
+      typeof token.refresh_token !== "string" || !token.refresh_token) return null;
+  const [saved] = await updateOAuth(org, lease, {
+    token_cifrado: prefix + await sealOAuth(token, org),
+    expira_em: new Date(Date.now() + token.expires_in * 1000).toISOString(),
+  });
+  return saved ? token.access_token : null;
+}
+
+async function paymentHeaders(connection?: any, org = pilotOrganization) {
+  const token = connection ? await oauthAccessToken(org, connection) : pilotTestToken;
+  return await isTestSeller(token, connection?.vendedor_id ?? pilotSellerId) ? { Authorization: "Bearer " + token } : null;
 }
 
 function paymentMatches(payment: any, charge: any) {
   // Checkout Pro can report live_mode=true for a verified test seller's payment.
-  return charge.organizacao_id === pilotOrganization && charge.vendedor_id === pilotSellerId &&
+  const seller = charge.emitido_via_oauth ? testScope(charge.organizacao_id)?.seller :
+    charge.organizacao_id === pilotOrganization ? pilotSellerId : null;
+  return !!seller && charge.vendedor_id === seller &&
     typeof payment?.live_mode === "boolean" && payment.currency_id === "BRL" &&
     payment.external_reference === charge.referencia && String(payment.collector_id) === charge.vendedor_id &&
     typeof payment.transaction_amount === "number" &&
@@ -341,18 +422,19 @@ async function paymentWebhook(req: Request, url: URL) {
   const chargeFilter = "?referencia=eq.";
   // The URL hint can select the credential only. The signed payment ID and
   // the provider's external reference still identify the charge to reconcile.
+  let hint;
   if (oauth) {
     if (!uuid.test(reference)) return new Response(null, { status: 200 });
-    const [hint] = await database(chargeTable + chargeFilter + reference);
-    if (!hint?.emitido_via_oauth || hint.organizacao_id !== pilotOrganization ||
-        hint.vendedor_id !== pilotSellerId) return new Response(null, { status: 200 });
+    [hint] = await database(chargeTable + chargeFilter + reference);
+    if (!hint?.emitido_via_oauth || !hint.vendedor_id || hint.vendedor_id !== testScope(hint.organizacao_id)?.seller) return new Response(null, { status: 200 });
   }
-  const connection = oauth ? await pilotOAuthConnection() : null;
-  const headers = oauth && !connection ? null : await pilotPaymentHeaders(connection);
+  const connection = oauth ? await oauthConnection(hint.organizacao_id, hint.vendedor_id) : null;
+  const headers = oauth && !connection ? null : await paymentHeaders(connection, hint?.organizacao_id);
   if (!headers) return new Response(null, { status: 503 });
   const payment = await paymentById(id, headers);
   if (!payment) {
     // The payment can take time to appear in the API. Request another delivery for a known reference.
+    if (oauth) return new Response(null, { status: 503 });
     const [known] = uuid.test(reference) ? await database(chargeTable + "?select=referencia&referencia=eq." +
       reference + "&organizacao_id=eq." + pilotOrganization + "&vendedor_id=eq." + pilotSellerId) : [];
     return new Response(null, { status: known ? 503 : 200 });
@@ -362,7 +444,7 @@ async function paymentWebhook(req: Request, url: URL) {
   }
   // Only the reference returned by Mercado Pago for the signed payment ID identifies a charge.
   const [charge] = await database(chargeTable + "?referencia=eq." + payment.external_reference);
-  if (!charge || !paymentMatches(payment, charge)) return new Response(null, { status: 200 });
+  if (!charge || (oauth && charge.referencia !== hint.referencia) || !paymentMatches(payment, charge)) return new Response(null, { status: 200 });
   if (!charge.preferencia_id || !!charge.emitido_via_oauth !== oauth) return new Response(null, { status: 503 });
   await applyPayment(payment, charge, headers);
   return new Response(null, { status: 200 });
@@ -385,7 +467,8 @@ async function inscriptionCheckout(user: string, body: any) {
   if (!ins?.edicoes) return json({ erro: "Inscrição indisponível." }, 404);
   const edition = ins.edicoes;
   const org = edition.organizacao_id;
-  if (org !== pilotOrganization) return json({ disponivel: false });
+  const scope = testScope(org);
+  if (!scope) return json({ disponivel: false });
   const filter = "?inscricao_id=eq." + id;
   const [[saved], [organization], [legacy]] = await Promise.all([
     database(chargeTable + filter),
@@ -399,10 +482,11 @@ async function inscriptionCheckout(user: string, body: any) {
   const eligible = !!organization && ins.status === "confirmada" && !ins.isento && !ins.pago && !ins.pago_sinal &&
     !(Number(ins.valor_pago) > 0) && !(Number(ins.credito_usado) > 0) && !ins.tem_comprovante &&
     !edition.gratuita && !edition.cancelada_em && Number.isSafeInteger(total) && total > 0 && total <= 2147483647;
-  const oauth = charge ? !!charge.emitido_via_oauth : oauthTestEditions.has(ins.edicao_id);
-  const connection = oauth && eligible && webhookKeys.length ? await pilotOAuthConnection() : null;
-  const active = webhookKeys.length > 0 && (oauth ? !!connection : !!pilotTestToken) &&
-    (!charge || charge.vendedor_id === pilotSellerId);
+  const oauth = charge ? !!charge.emitido_via_oauth : scope.editions.includes(ins.edicao_id);
+  const seller = oauth ? scope.seller : pilotSellerId;
+  const connection = oauth && eligible && webhookKeys.length ? await oauthConnection(org, seller, !!charge) : null;
+  const active = webhookKeys.length > 0 && (oauth ? !!connection : org === pilotOrganization && !!pilotTestToken) &&
+    (!charge || (charge.vendedor_id === seller && charge.organizacao_id === org));
   const response = (checkout?: string) => json({
     disponivel: eligible && active,
     aprovado: charge?.situacao === "confirmado",
@@ -411,7 +495,7 @@ async function inscriptionCheckout(user: string, body: any) {
     ...(checkout && { checkout }),
   });
   if (body.acao === "inscricao-status" || !active || !eligible || charge?.aprovado_em) return response();
-  const headers = await pilotPaymentHeaders(connection);
+  const headers = await paymentHeaders(connection, org);
   if (!headers) return json({ erro: "A conta de vendedor de teste não pôde ser confirmada." }, 503);
   let created = false;
   if (charge?.preferencia_id) {
@@ -425,7 +509,7 @@ async function inscriptionCheckout(user: string, body: any) {
       return response();
     }
     const preference = await requestJson(mercadoPago + "/checkout/preferences/" + charge.preferencia_id, { headers });
-    if (preference?.id !== charge.preferencia_id || String(preference?.collector_id) !== pilotSellerId ||
+    if (preference?.id !== charge.preferencia_id || String(preference?.collector_id) !== seller ||
         preference?.external_reference !== charge.referencia) {
       return json({ erro: "O Mercado Pago não confirmou a cobrança anterior." }, 502);
     }
@@ -454,7 +538,8 @@ async function inscriptionCheckout(user: string, body: any) {
   }
   if (body.acao !== "inscricao-checkout") return response();
   if (!charge && legacy?.preferencia_id) {
-    const legacyHeaders = await pilotPaymentHeaders();
+    if (org !== pilotOrganization) return json({ erro: "A cobrança anterior precisa ser revisada." }, 409);
+    const legacyHeaders = await paymentHeaders();
     if (!legacyHeaders) return json({ erro: "A cobrança anterior precisa ser revisada." }, 409);
     if (legacy.vendedor_id !== pilotSellerId || !preferenceId.test(legacy.preferencia_id)) {
       return json({ erro: "A cobrança anterior precisa ser revisada antes de abrir outro checkout." }, 409);
@@ -470,7 +555,7 @@ async function inscriptionCheckout(user: string, body: any) {
   if (!charge) {
     [charge] = await database(chargeTable + "?on_conflict=inscricao_id", {
       method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=representation" },
-      body: JSON.stringify({ inscricao_id: id, organizacao_id: org, vendedor_id: pilotSellerId, total_centavos: total, emitido_via_oauth: oauth }),
+      body: JSON.stringify({ inscricao_id: id, organizacao_id: org, vendedor_id: seller, total_centavos: total, emitido_via_oauth: oauth }),
     });
     if (!charge) return json({ erro: "O checkout está sendo preparado. Consulte novamente em instantes." }, 409);
     created = true;
@@ -532,15 +617,14 @@ async function operate(req: Request) {
     return inscriptionCheckout(user.id, body);
   }
   const org = body?.organizacao;
-  if (typeof org !== "string" || !uuid.test(org) || !["status", "conectar"].includes(body.acao)) {
+  if (typeof org !== "string" || !uuid.test(org) || !["status", "conectar", "desconectar"].includes(body.acao)) {
     return json({ erro: "Dados do teste inválidos." }, 400);
   }
   if (!await canConnect(user.id, org)) return json({ erro: "Disponível à proprietária da organização ativa." }, 403);
   const filter = "?organizacao_id=eq." + org;
   if (body.acao === "conectar") {
-    const oauthClientId = org === pilotOrganization ? marketplaceClientId : clientId;
-    const oauthClientSecret = org === pilotOrganization ? marketplaceClientSecret : clientSecret;
-    if (!oauthClientId || !oauthClientSecret || !clientSecret) {
+    const { id: oauthClientId, secret: oauthClientSecret } = oauthApplication(org);
+    if (!oauthClientId || !oauthClientSecret) {
       return json({ erro: "Credenciais OAuth ainda ausentes no Supabase." }, 503);
     }
     const state = crypto.randomUUID() + crypto.randomUUID();
@@ -554,15 +638,24 @@ async function operate(req: Request) {
     const url = new URL("https://auth.mercadopago.com.br/authorization");
     url.search = new URLSearchParams({
       client_id: oauthClientId, response_type: "code", platform_id: "mp", redirect_uri: callback, state,
+      ...(testScope(org) && { scope: "offline_access read write" }),
     }).toString();
     return json({ autorizacao: url.href });
   }
 
   const [row] = await database(connections + filter + "&select=vendedor_id,expira_em,token_cifrado");
-  const active = org === pilotOrganization
-    ? row?.vendedor_id === pilotSellerId && activeConnection(row) && row.token_cifrado.startsWith(pilotOAuthPrefix)
-    : activeConnection(row);
-  return json({ conectada: active, vendedor: active ? row.vendedor_id : null });
+  const seller = testScope(org)?.seller;
+  const state = typeof row?.token_cifrado === "string" ? connectionState(row.token_cifrado) : null;
+  const linked = !!seller && row?.vendedor_id === seller && !!state?.value.startsWith(pilotOAuthPrefix);
+  if (body.acao === "desconectar") {
+    if (!linked || state!.paused) return json({ desconectada: true });
+    if (state!.leaseUntil > Date.now()) return json({ erro: "A renovação está em andamento. Tente novamente." }, 409);
+    const [saved] = await updateOAuth(org, row.token_cifrado, { token_cifrado: pausedPrefix + state!.value });
+    return saved ? json({ desconectada: true }) : json({ erro: "A conexão mudou. Tente novamente." }, 409);
+  }
+  const active = seller ? linked && !state!.paused &&
+    (Date.parse(row.expira_em) > Date.now() || state!.value.startsWith(renewablePrefix)) : activeConnection(row);
+  return json({ conectada: active, vendedor: active ? row.vendedor_id : null, pode_desconectar: linked && !state!.paused });
 }
 
 Deno.serve(async (req) => {
