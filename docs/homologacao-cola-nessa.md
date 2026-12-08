@@ -166,3 +166,40 @@ O checkout direto da Feira A segue fora do escopo OAuth, exceto na edição dedi
 O backend verifica a conta e sua marca de teste, seleciona a credencial pela organização e pelo vendedor da cobrança e confirma a referência retornada pelo Mercado Pago antes de conciliar. Novos consentimentos que retornam `refresh_token` permitem renovar a credencial ao usá-la perto do vencimento. O botão **Desconectar de novos checkouts** bloqueia novas emissões daquela organização e mantém a autorização para conciliar cobranças já emitidas. Essa ação não revoga a autorização no Mercado Pago.
 
 A validação no sandbox depende do diagnóstico da preferência `3870233502-6bd2b7f3-db7f-4764-a7d1-300d46fab9ac`. Depois, use duas contas vendedoras de teste diferentes e confirme uma aprovação em cada organização, o recebimento na conta esperada, a baixa automática e a separação entre as cobranças. A suíte simulada também verifica renovação, rejeição de referência divergente e conciliação de cobrança anterior após a desconexão de novos checkouts.
+
+## Retomada em 08/12/2026
+
+A branch local `consolidacao-08-12` reúne #15–#18 e #12–#13. Os PRs #17 e #18 estavam empilhados sobre #16. A consolidação OAuth mantém a aplicação Marketplace e as quatro edições autorizadas da Feira A, seleciona as credenciais da mesma aplicação na renovação e mantém as demais organizações de teste restritas ao vendedor e à edição configurados no servidor. O código da função oficial OAuth v72 já corresponde ao PR #13. Renovação, pausa de novas emissões e segundo vendedor foram exercitados localmente com serviços simulados.
+
+A `main` e o deploy oficial do Cloudflare Pages continuam em `f0a6592170eb69e550b68f2bc07d64daff5ade8d` (deploy `4a63acf1-414e-4d82-918a-a07c556d729c`, 04/12 às 14h54 em Brasília). O Supabase oficial `guiieswqphjixidbtzvs` não registra as seis migrations abaixo. Nenhuma migration, implantação de Edge Function, publicação, mudança de preço ou cobrança foi realizada nesta rodada.
+
+| Ordem SQL | Migration pendente |
+| --- | --- |
+| 1 | `20261204180937_seguranca_permissoes_montagem_e_financas.sql` |
+| 2 | `20261204194319_preparar_acesso_financeiro_autorizado.sql` |
+| 3 | `20261204194332_restringir_pix_e_documentos_financeiros.sql` |
+| 4 | `20261207174815_integrar_creditos_edicoes_inscricoes.sql` |
+| 5 | `20261207181243_serializar_inscricoes_e_vagas.sql` |
+| 6 | `20261207182249_proteger_entrega_notificacoes.sql` |
+
+O histórico oficial termina em `20261203010840`. O repositório tem versões legadas equivalentes com timestamps diferentes, registradas em `supabase/historico-remoto/README.md`. Validar o lote explícito acima preservando os identificadores. A suíte usa fixtures em PostgreSQL/PGlite, sem restauração do esquema oficial completo.
+
+As migrations de restrição financeira e vagas exigem sincronização com a publicação, já que o frontend anterior consulta diretamente colunas financeiras e grava certas alterações de vaga. O frontend consolidado usa as novas RPCs, inclusive a de suporte. Validar a transição em cópia isolada e coordenar a janela oficial com as permissões financeiras delegadas, a troca do frontend e o recarregamento das abas. Implantar a função `notificacoes-colanessa` antes da migration 6, conforme o roteiro da Etapa 05.
+
+Edge Functions com código alterado na branch e respectivas versões oficiais na consulta de 08/12
+
+| Função | Versão oficial |
+| --- | --- |
+| `comercial-mercado-pago-teste` | 5 |
+| `excluir-minha-conta` | 13 |
+| `ler-planta` | 14 |
+| `mercado-pago-marketplace-teste` | 12 |
+| `mercado-pago-oauth-retorno` | 72 |
+| `notificacoes-colanessa` | 15 |
+| `pagamento-inscricao-teste` | 14 |
+
+- **PR #2.** A distinção entre declaração manual e confirmação já existe no banco oficial. A distinção visual ainda falta. O patch antigo consulta dados e renderiza Pix de um modo que antecede a projeção financeira autorizada. Adaptar a interface ao controle de reembolso e à delegação atual antes de incorporar o patch.
+- **PR #10.** As 13 migrations do PR já constam no histórico oficial e o SQL equivale ao histórico versionado. A implementação comercial foi incorporada em evolução posterior. O PR guarda documentação e testes históricos adicionais, sem necessidade de reaplicar as migrations ou substituir o frontend comercial.
+- **Testes.** 56 casos passaram (créditos, concorrência, vagas, suporte, notificações, autorização e pagamentos simulados). PostgreSQL 17, GoTrue e PostgREST passaram no teste de isolamento financeiro com sete sessões e visitante. Sete Edge Functions passaram no Deno check. A checagem estática do cliente e o teste básico de tela de entrada no Chromium passaram em 360, 390, 768 e 1440 px, com respostas simuladas e sem transbordamento horizontal ou erros JavaScript.
+
+O ambiente Cloud não alcançou o PostgreSQL oficial nem os poolers e bloqueou o painel e a API de gerenciamento do Supabase. O conector confirmou a existência do projeto e o histórico, mas não oferece criação ou verificação de backups. A consulta também não encontrou branch Supabase de homologação. A implantação aguarda um backup restaurável e homologação em uma cópia isolada. A revisão autenticada em mobile e desktop, agendamentos e push no stack completo, e emissão, pagamento e conciliação OAuth no sandbox com contas de teste ainda precisam de validação.
