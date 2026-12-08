@@ -87,6 +87,11 @@ Deno.serve(async (req) => {
     /^data:(image\/(?:jpeg|png|webp));base64,([a-z0-9+/]+={0,2})$/i.exec(corpo.imagem);
   if (!m) return resp({ erro: "Mande a foto do rascunho" }, 400);
   if (m[2].length > 7_000_000) return resp({ erro: "Foto grande demais" }, 413);
+  const { data: vinculo, error: erroVinculo } = await sb.from("membros_organizacao")
+    .select("organizacao_id").eq("user_id", u.user.id).limit(1).maybeSingle();
+  if (erroVinculo) return resp({ erro: "Não foi possível verificar seu vínculo com a organização." }, 503);
+  if (!vinculo) return resp({ erro: "Leitura disponível para a organização do evento." }, 403);
+
   const uso = await sb.rpc("registrar_uso_ia", { p_limite: 15 });
   if (uso.error?.code === "42501") return resp({ erro: "Leitura disponível para a organização do evento." }, 403);
   if (uso.error) return resp({ erro: "Leitura indisponível agora. Confira seu limite diário e tente novamente." }, 429);
