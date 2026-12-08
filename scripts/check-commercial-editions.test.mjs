@@ -13,6 +13,8 @@ const migrationName = readdirSync(new URL('../supabase/migrations/', import.meta
 const migration = read('../supabase/migrations/' + migrationName);
 const seatsMigrationName = readdirSync(new URL('../supabase/migrations/', import.meta.url))
   .find((name) => name.endsWith('_serializar_inscricoes_e_vagas.sql'));
+const publicationMigrationName = readdirSync(new URL('../supabase/migrations/', import.meta.url))
+  .find((name) => name.endsWith('_publicar_edicao_com_previa_de_creditos.sql'));
 const historic = readdirSync(new URL('../supabase/historico-remoto/', import.meta.url))
   .filter((name) => name.includes('_cn_comercial_')).sort();
 const today = "(clock_timestamp() at time zone 'America/Sao_Paulo')::date";
@@ -82,6 +84,7 @@ before(async () => {
     ${ed(10, 1, { open: true })}`);
   db(migration);
   db(read('../supabase/migrations/' + seatsMigrationName));
+  db(read('../supabase/migrations/' + publicationMigrationName));
 });
 
 after(() => {
@@ -467,4 +470,36 @@ test('disponibilidade pública exclui vagas revertidas, edições canceladas e r
   assert.equal(db(`select public.disponibilidade_tamanhos(${sqlId(33)}) is null;`,0),'t');
   assert.equal(db(`select public.disponibilidade_tamanhos(${sqlId(43)})->>'conf2';`,0),'0');
   assert.equal(db(`select public.disponibilidade_tamanhos(${sqlId(43)})->>'conf3';`,0),'0');
+});
+
+test('publicação explícita exige capacidade e confirmação, mantendo as inscrições fechadas', () => {
+  db(`insert into public.organizacoes values (${sqlId(16)},'ativa');
+    insert into public.membros_organizacao values (${sqlId(16)},${sqlId(36)},'dona',false);`);
+  db(ed(160, 16), 36);
+  const preview = (number, uid=36) => JSON.parse(db(`select public.cn_comercial_publicar_edicao(${sqlId(number)});`, uid));
+  const publish = (number, confirmation) => `select public.cn_comercial_publicar_edicao(${sqlId(number)},'${JSON.stringify(confirmation)}'::jsonb);`;
+  rejected(`select public.cn_comercial_publicar_edicao(${sqlId(160)});`, 37, '42501');
+  rejected(`select public.cn_comercial_publicar_edicao(${sqlId(160)});`, 36, '22023');
+  db(`update public.edicoes set total_espacos=50 where id=${sqlId(160)};`,36);
+  const oferta = preview(160);
+  assert.deepEqual(oferta.previa, {origem:'experimental',edicoes:1,capacidade:50,expositores:100});
+  assert.equal(countMoves(160), '0');
+  assert.equal(db(`select count(*) from public.edicoes where id=${sqlId(160)};`,0),'0');
+  rejected(publish(160,{...oferta.previa,capacidade:51}),36,'22023');
+  assert.equal(countMoves(160),'0');
+  assert.ok(JSON.parse(db(publish(160,oferta.previa),36)).publicada_em);
+  assert.equal(db(`select inscricoes_abertas,abre_inscricoes_em is null from public.edicoes where id=${sqlId(160)};`,0),'f|t');
+  db(publish(160,oferta.previa),36);
+  assert.equal(countMoves(160,"m.chave like 'publicacao:%'"),'1');
+
+  db(ed(161,16,{capacity:50}),36);
+  db(credit(16,'edicao',1)+credit(16,'expositor',49,'reserva'));
+  rejected(`select public.cn_comercial_publicar_edicao(${sqlId(161)});`,36,'P0001');
+  db(credit(16,'expositor',1,'complemento'));
+  const comprada=preview(161);
+  assert.deepEqual(comprada.previa,{origem:'saldo',edicoes:1,capacidade:50,expositores:50});
+  assert.equal(balance(16,'expositor'),'50');
+  const publicada=JSON.parse(db(publish(161,comprada.previa),36));
+  assert.deepEqual(publicada.saldos.map(s=>s.livre),[0,0]);
+  assert.equal(balance(16,'expositor'),'0');
 });

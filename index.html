@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="color-scheme" content="light">
 <meta name="theme-color" content="#10083D">
-<meta name="app-versao" content="202612081145">
+<meta name="app-versao" content="202612081640">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Colanessa · expositores e eventos</title>
@@ -1367,7 +1367,7 @@ let temaAtual=null;function aplicarTema(o){const c=coresDe(o),chave=c?JSON.strin
 function temaDaTela(){if(telaAdmin())return aplicarTema(null);if(S.tela==='feira-pub')return aplicarTema(S.pubOrg||null);if(S.papel==='organizadora'&&S.org)return aplicarTema(S.org);if(['edicao','mapa','montagem'].includes(S.tela)&&S.edicao?.organizacoes)return aplicarTema(S.edicao.organizacoes);aplicarTema(null)}
 const nomeEd=e=>e?.titulo||e?.organizacoes?.nome||S.org?.nome||'Edição';
 const ORGCOLS='id,nome,slug,cor_primaria,cor_destaque,logo_url,status,vaga_menor,vaga_maior,vaga_fundo,cidade,tipo,categorias';
-const EDICAO_COLUNAS='id,organizacao_id,titulo,data,data_fim,data_montagem,local,endereco,capa_url,mapa_id,horario_montagem,horario_feira,horario_desmontagem,preco_2m,preco_3m,preco_unico,preco_dia,valor_estacionamento,video_estacionamento_url,regras,link_fotos,whatsapp_organizacao,link_pagamento,permite_sinal,vencimento_restante,inscricoes_abertas,abre_inscricoes_em,aviso_abertura_enviado,prazo_escolha_vaga,total_espacos,max_3m,permite_dia_unico,dia_unico_liberado,vagas_dia_unico,mesas_total,cadeiras_total,roleta,roleta_limite,criado_em,obs_estacionamento,edital_url,edital_nome,externa,cancelada_em,motivo_cancelamento,cancel_prazo,credito_edicao_id,sem_mapa,premio_nome,cidade,tipo,perguntas,gratuita,cancel_modo,cancel_pct,exigir_identificacao_montagem,acao_descricao';
+const EDICAO_COLUNAS='id,organizacao_id,publicada_em,titulo,data,data_fim,data_montagem,local,endereco,capa_url,mapa_id,horario_montagem,horario_feira,horario_desmontagem,preco_2m,preco_3m,preco_unico,preco_dia,valor_estacionamento,video_estacionamento_url,regras,link_fotos,whatsapp_organizacao,link_pagamento,permite_sinal,vencimento_restante,inscricoes_abertas,abre_inscricoes_em,aviso_abertura_enviado,prazo_escolha_vaga,total_espacos,max_3m,permite_dia_unico,dia_unico_liberado,vagas_dia_unico,mesas_total,cadeiras_total,roleta,roleta_limite,criado_em,obs_estacionamento,edital_url,edital_nome,externa,cancelada_em,motivo_cancelamento,cancel_prazo,credito_edicao_id,sem_mapa,premio_nome,cidade,tipo,perguntas,gratuita,cancel_modo,cancel_pct,exigir_identificacao_montagem,acao_descricao';
 const INSCRICAO_COLUNAS='id,edicao_id,marca_id,dono,tamanho,status,produtos,estrutura,dia_unico,ciente_curadoria,monta_no_dia,isento,pago,pago_sinal,ordem_pagamento,comprovante_novo,vaga_id,roleta,roleta_itens,criado_em,dias_combinados,monta_respondido,divide_com,gazebo,cancel_escolha,cancel_escolhido_em,reembolsado_em,credito_destino,categoria,respostas';
 const PRE_INSCRICAO_COLUNAS='id,edicao_id,nome,segmento_txt,tamanho,dia_unico,pago,pago_sinal,ordem_pagamento,inscricao_id,criado_em';
 
@@ -1443,7 +1443,7 @@ async function carregarUsuario(){
   S.admin=!!p.data?.eh_admin;S.expositorAtivo=p.data?.expositor_ativo!==false;S.marca=m.data;S.orgs=og.data||[];S.pushOk=!!vp.data;S.pushRegistered=false;
   await escolherModo();
   S.tela=S.papel==='organizadora'?'org-edicoes':'inicio';
-  if(S.alvo){if(S.papel!=='organizadora'&&S.alvo.e){if(!S.marca){S.tela='marca';setTimeout(()=>toast('Antes, cadastre sua marca. Depois o app volta pro evento.'),600)}else{const {data:edL}=await sb.from('edicoes').select(`${EDICAO_COLUNAS},organizacoes(${ORGCOLS}),edicao_colabs(status,organizacoes(${ORGCOLS}))`).eq('id',S.alvo.e).maybeSingle();limpaAlvo();if(edL){S.edicao=edL;S.tela='edicao'}}}else S.tela='feira-pub'}
+  if(S.alvo){if(S.papel!=='organizadora'&&S.alvo.e){if(!S.marca){S.tela='marca';setTimeout(()=>toast('Antes, cadastre sua marca. Depois o app volta pro evento.'),600)}else{const {data:edL}=await sb.from('edicoes').select(`${EDICAO_COLUNAS},organizacoes(${ORGCOLS}),edicao_colabs(status,organizacoes(${ORGCOLS}))`).eq('id',S.alvo.e).not('publicada_em','is',null).maybeSingle();limpaAlvo();if(edL){S.edicao=edL;S.tela='edicao'}}}else S.tela='feira-pub'}
   const qs=new URLSearchParams(location.search),ab=qs.get('abrir'),abId=qs.get('id');
   if(S.papel!=='organizadora'){if(S.pushOk&&pushSuporta()&&Notification.permission==='granted')await assinaPush(false).catch(()=>false);
     if(ab==='ed'&&abId){
@@ -1682,7 +1682,7 @@ const diaCurto=d=>{if(!d)return'';const[a,m,dd]=d.split('-');return `${dd}/${m}`
 const periodo=e=>{if(!(e.data_fim&&e.data_fim!==e.data))return dataBR(e.data);const[a1,m1,d1]=e.data.split('-'),[a2,m2,d2]=e.data_fim.split('-');return m1===m2&&a1===a2?`${+d1}–${dataBR(e.data_fim)}`:`${dataBR(e.data).replace(/ \d{2}$/,'')} – ${dataBR(e.data_fim)}`};
 async function listarProximas(){
   const hoje=new Date().toISOString().slice(0,10);
-  const {data,error}=await sb.from('edicoes').select(`${EDICAO_CARD},organizacoes!inner(${ORGCOLS}),edicao_colabs(status,organizacoes(${ORGCOLS}))`).eq('organizacoes.status','ativa').or(`data.gte.${hoje},data_fim.gte.${hoje}`).order('data');if(error)throw error;
+  const {data,error}=await sb.from('edicoes').select(`${EDICAO_CARD},organizacoes!inner(${ORGCOLS}),edicao_colabs(status,organizacoes(${ORGCOLS}))`).eq('organizacoes.status','ativa').not('publicada_em','is',null).or(`data.gte.${hoje},data_fim.gte.${hoje}`).order('data');if(error)throw error;
   return data||[];
 }
 const blocoEdital=e=>e&&e.edital_url?`<a class="edital" href="${hrefSeguro(e.edital_url)}" target="_blank" rel="noopener"><span class="ic">📄</span><span style="flex:1;min-width:0"><b>Edital do evento</b><small>Como vai funcionar ${e.titulo?'a '+esc(nomeEd(e)):'o evento'}. Leia antes de se inscrever!</small></span><span class="vai">Ler</span></a>`:'';
@@ -2235,7 +2235,7 @@ AFTER.inicio=async()=>{if(mostraAprovada())return;if(mostraAvisoMontaDia())retur
 
 /* ================= ORGANIZADORA ================= */
 async function listaEdicoes(){const {data,error}=await sb.from('edicoes').select(EDICAO_COLUNAS).eq('organizacao_id',S.org.id).order('data',{ascending:false});if(error)throw error;return data||[]}
-TELAS['org-edicoes']=async()=>{const ed=await listaEdicoes();S.edicoes=ed;await carregaColabsOrg(ed.map(x=>x.id));await contaComprovantes();const financeiro=await acessoFinanceiro();
+TELAS['org-edicoes']=async()=>{const todas=await listaEdicoes();S.edicoes=todas;const ed=todas.filter(e=>e.publicada_em||cancelada(e));const rascunhos=todas.filter(e=>!e.publicada_em&&!cancelada(e));await carregaColabsOrg(todas.map(x=>x.id));await contaComprovantes();const financeiro=await acessoFinanceiro();
   const edsC=ed.filter(cancelada);let reemb=[];if(financeiro&&edsC.length){const {data:rp}=await sb.from('inscricoes').select('id,edicao_id').in('edicao_id',edsC.map(x=>x.id)).eq('cancel_escolha','reembolso').is('reembolsado_em',null);reemb=rp||[]}
   const avisoReemb=reemb.length?`<button class="btn" data-cancelv="${reemb[0].edicao_id}" style="background:#C0392B;color:#fff;border:0;margin-bottom:12px">💸 ${reemb.length} ${reemb.length===1?'reembolso pra fazer':'reembolsos pra fazer'} ›</button>`:'';
   const idsEd=ed.map(e=>e.id);const [{data:insBase},{data:preBase}]=idsEd.length?await Promise.all([sb.from('inscricoes').select('id,edicao_id,status,pago,pago_sinal,tamanho,dia_unico,isento').in('edicao_id',idsEd),financeiro?sb.from('pre_inscricoes').select('id,edicao_id').in('edicao_id',idsEd).is('inscricao_id',null):{data:[]}]):[{data:[]},{data:[]}];
@@ -2244,11 +2244,42 @@ TELAS['org-edicoes']=async()=>{const ed=await listaEdicoes();S.edicoes=ed;await 
   const fin={};if(financeiro)ed.forEach(e=>{fin[e.id]=resumoFin((ins||[]).filter(x=>x.edicao_id===e.id),e,(preA||[]).filter(x=>x.edicao_id===e.id))});
   const hoje=new Date().toISOString().slice(0,10);
   return `${avisoReemb}${S.org.status!=='ativa'?`<div class="painel" style="background:var(--laranja-soft);border-color:var(--laranja)"><b>${S.org.status==='suspensa'?'Evento suspenso':'Esperando aprovação'}</b><p style="margin:4px 0 0;font-size:14px">${S.org.status==='suspensa'?'O evento está fora do ar. Fale com a plataforma.':'O evento ainda não aparece pros expositores. Enquanto isso, prepare tudo: dados e cores, mapa e edições. Quando estiver pronta, a plataforma aprova e ela entra no ar.'}</p>${S.org.status==='pendente'?`<div class="row" style="margin-top:10px;flex-wrap:wrap"><button class="mini" data-go="org-config" style="min-height:44px">Dados e cores</button><button class="mini" data-go="org-mapas" style="min-height:44px">Mapa</button><button class="mini pri" data-editar="nova" style="min-height:44px">Criar edição</button></div>`:''}</div>`:''}${bannerPush()}${painelColabs()}${resumoOrg(ed,cnt,fin,financeiro)}<div class="topo"><h1>Edições</h1><div class="row" style="gap:8px;flex:none"><button class="mini" data-divulga="" style="min-height:44px;padding:0 14px">🔗 Link do evento</button><button class="mini pri" data-editar="nova" style="min-height:44px;padding:0 16px">+ Nova</button></div></div>
+  ${rascunhos.length?`<section><h2>Rascunhos</h2><div class="grade-cards">${rascunhos.map(e=>`
+    <div class="edcard">${toldo(e,'Rascunho')}<div class="c">
+      <h3 style="margin:0">${esc(nomeEd(e))}</h3><p class="sub">${periodo(e)} · Visível só para a equipe</p>
+      <div class="row" style="display:flex;flex-wrap:wrap;gap:8px">
+        <button class="mini" data-editar="${esc(e.id)}" style="min-height:44px">Editar rascunho</button>
+        ${S.org.status==='ativa'&&fimEd(e)>=hoje?`<button class="mini pri" data-publicar-edicao="${esc(e.id)}" style="min-height:44px">Publicar edição</button>`:''}
+      </div></div></div>`).join('')}</div></section>`:''}
   ${(()=>{const atual=hoje.slice(0,7);const meses=[...new Set(ed.map(e=>e.data?.slice(0,7)).filter(Boolean))].sort();const futuros=ed.filter(e=>!cancelada(e)&&fimEd(e)>=hoje).sort((a,b)=>a.data.localeCompare(b.data));const escolhido=S.mesEdicoes&&meses.includes(S.mesEdicoes)?S.mesEdicoes:(meses.includes(atual)?atual:(futuros[0]?.data.slice(0,7)||meses[meses.length-1]||atual));S.mesEdicoes=escolhido;const nome=ym=>new Date(ym+'-01T12:00:00').toLocaleDateString('pt-BR',{month:'long'});const ano=ym=>ym.slice(0,4);const indice=meses.indexOf(escolhido);const outras=futuros.filter(e=>e.data.slice(0,7)!==escolhido);const historico=ed.filter(e=>cancelada(e)||fimEd(e)<hoje);const doMes=ed.filter(e=>e.data.slice(0,7)===escolhido&&!cancelada(e));return '<div class="agenda-navegacao"><div class="agenda-mes"><button class="agenda-seta" aria-label="Mês anterior" data-mes-nav="'+(meses[indice-1]||'')+'" '+(indice<=0?'disabled':'')+'>‹</button><div class="agenda-mes-titulo"><strong>'+nome(escolhido)+'</strong><span>'+ano(escolhido)+'</span></div><button class="agenda-seta" aria-label="Próximo mês" data-mes-nav="'+(meses[indice+1]||'')+'" '+(indice<0||indice===meses.length-1?'disabled':'')+'>›</button></div>'+(outras.length?'<details class="agenda-lista"><summary>Próximas edições <span>'+outras.length+'</span></summary>'+outras.map(e=>'<button class="agenda-item" data-editar="'+e.id+'"><span><b>'+esc(nomeEd(e))+'</b><small>'+periodo(e)+'</small></span><span>›</span></button>').join('')+'</details>':'')+(historico.length?'<details class="agenda-lista"><summary>Histórico e canceladas <span>'+historico.length+'</span></summary>'+historico.sort((a,b)=>b.data.localeCompare(a.data)).map(e=>'<button class="agenda-item" data-editar="'+e.id+'"><span><b>'+esc(nomeEd(e))+'</b><small>'+periodo(e)+'</small></span><span>›</span></button>').join('')+'</details>':'')+'</div>'+(doMes.length?'<div class="grade-cards">':'<p class="agenda-vazia">Nenhuma edição neste mês.</p>')})()}
-  ${(ed.filter(e=>e.data.slice(0,7)===S.mesEdicoes&&!cancelada(e)).sort((a,b)=>a.data.localeCompare(b.data))).map(e=>{const c=cnt[e.id]||{t:0,c:0,p:0};const passou=fimEd(e)<hoje||cancelada(e);const st=cancelada(e)?['Cancelada','n']:passou?['Encerrada','n']:abertaJa(e)?['Inscrições abertas','ok']:agendada(e)?['Abre '+quandoAbre(e),'']:['Inscrições fechadas','n'];
+  ${(ed.filter(e=>e.data.slice(0,7)===S.mesEdicoes&&!cancelada(e)).sort((a,b)=>a.data.localeCompare(b.data))).map(e=>{const c=cnt[e.id]||{t:0,c:0,p:0};const passou=fimEd(e)<hoje||cancelada(e);const st=cancelada(e)?['Cancelada','n']:passou?['Encerrada','n']:abertaJa(e)?['Inscrições abertas','ok']:agendada(e)?['Abre '+quandoAbre(e),'']:['Publicada · inscrições fechadas','n'];
     return `<div class="edcard ${passou?'passada':''}">${toldo(e,st[0])}<div class="c"><p style="font-family:var(--display);font-size:22px;font-weight:700;margin:0">${esc(nomeEd(e))}</p><p class="sub" style="margin:2px 0 0">${periodo(e)}${e.local?' · '+esc(e.local):''}</p>${passou?'':e.sem_mapa?'<span class="tag-ed" style="background:var(--line);color:var(--ink-2)">🗺️ Sem mapa</span>':!e.mapa_id?'<span class="tag-ed" style="background:#FBE3DF;color:#9B2C20">⚠️ Falta mapa</span>':''}${colabTagDona(e)}
     <div class="nums"><div style="position:relative"><b>${c.t}</b><span>Inscrições</span>${S.novasEd?.[e.id]?`<i class="badge nv" title="Inscrições novas pra decidir">${S.novasEd[e.id]}</i>`:''}</div><div><b>${c.c}</b><span>Confirmadas</span></div><div><b>${c.p}</b><span>Pagas</span></div></div>
-    ${cancelada(e)?`<button class="btn sec" data-cancelv="${e.id}" style="margin:10px 0 0;border-color:#C0392B;color:#9B2C20">💸 Reembolsos e créditos</button>`:''}${fin[e.id]?.rec&&!cancelada(e)?`<p class="fin-ed">Recebido <b>${money(fin[e.id].rec)}</b>${fin[e.id].falta?` · falta ${money(fin[e.id].falta)}`:''}</p>`:''}<div class="row" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px"><button class="mini" data-editar="${e.id}" style="min-height:44px;min-width:0">Editar</button>${passou?'':`<button class="mini" data-divulga="${e.id}" style="min-height:44px">Divulgar</button><button class="mini" data-colab="${e.id}" style="min-height:44px">🤝 Colab</button>`}<button class="mini pri" data-selecionar="${e.id}" style="min-height:44px;min-width:0;grid-column:1/-1;white-space:normal">${S.novasEd?.[e.id]?`Ver ${S.novasEd[e.id]} ${S.novasEd[e.id]===1?'nova':'novas'}`:'Ver inscrições'}</button></div></div></div>`}).join('')+(ed.some(e=>e.data.slice(0,7)===S.mesEdicoes&&!cancelada(e))?'</div>':'')||`<div class="vazio">${berg(88)}<h2 style="margin:6px 0 4px">Nenhuma edição ainda</h2><p class="sub">Crie a primeira edição da ${esc(S.org.nome)} pra abrir as inscrições.</p><button class="btn pri" data-editar="nova" style="max-width:320px;margin:0 auto">Criar primeira edição</button></div>`}`};
+    ${cancelada(e)?`<button class="btn sec" data-cancelv="${e.id}" style="margin:10px 0 0;border-color:#C0392B;color:#9B2C20">💸 Reembolsos e créditos</button>`:''}${fin[e.id]?.rec&&!cancelada(e)?`<p class="fin-ed">Recebido <b>${money(fin[e.id].rec)}</b>${fin[e.id].falta?` · falta ${money(fin[e.id].falta)}`:''}</p>`:''}<div class="row" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px"><button class="mini" data-editar="${e.id}" style="min-height:44px;min-width:0">Editar</button>${passou||!e.publicada_em?'':`<button class="mini" data-divulga="${e.id}" style="min-height:44px">Divulgar</button><button class="mini" data-colab="${e.id}" style="min-height:44px">🤝 Colab</button>`}<button class="mini pri" data-selecionar="${e.id}" style="min-height:44px;min-width:0;grid-column:1/-1;white-space:normal">${S.novasEd?.[e.id]?`Ver ${S.novasEd[e.id]} ${S.novasEd[e.id]===1?'nova':'novas'}`:'Ver inscrições'}</button></div></div></div>`}).join('')+(ed.some(e=>e.data.slice(0,7)===S.mesEdicoes&&!cancelada(e))?'</div>':'')||`<div class="vazio">${berg(88)}<h2 style="margin:6px 0 4px">Nenhuma edição ainda</h2><p class="sub">Crie a primeira edição da ${esc(S.org.nome)} pra abrir as inscrições.</p><button class="btn pri" data-editar="nova" style="max-width:320px;margin:0 auto">Criar primeira edição</button></div>`}`};
+
+TELAS['org-publicar-edicao']=async()=>{
+  const e=S.publicarEdicao;
+  const voltar='<button class="mini" data-go="org-edicoes">← Edições</button>';
+  if(!e||e.organizacao_id!==S.org?.id)return voltar;
+  const cab=voltar+`<h1>Publicar edição</h1><p class="sub">${esc(nomeEd(e))} · ${periodo(e)}</p>`;
+  const {data,error}=await sb.rpc('cn_comercial_publicar_edicao',{p_edicao:e.id});
+  if(error)return cab+`<p class="erro" role="alert">${esc(erroMsg(error))}</p><button class="btn sec" data-editar="${esc(e.id)}">Editar rascunho</button>`;
+  if(S.publicarEdicao===e)S.previaPublicacao=data.previa;
+  const saldos=data.saldos||[];
+  const saldo=saldos.length?`<section class="painel"><h2>Saldo comercial</h2>
+    ${saldos.map(s=>`<div class="kv"><span>${s.tipo==='edicao'?'Créditos de edição livres':'Créditos de expositor livres'}</span><b>${esc(s.livre)}</b></div>`).join('')}</section>`:'';
+  if(data.publicada_em)return cab+'<p role="status"><b>Edição publicada.</b> As inscrições podem ser gerenciadas na edição.</p>'+saldo;
+  const p=data.previa;
+  return cab+`<section class="painel"><h2>Créditos da publicação</h2>
+    <p class="sub">${p.origem==='experimental'?'Benefício experimental':'Saldo comercial da organização'}</p>
+    <div class="kv"><span>Capacidade da edição</span><b>${esc(p.capacidade)} expositores</b></div>
+    <div class="kv"><span>Crédito de edição utilizado</span><b>${esc(p.edicoes)}</b></div>
+    <div class="kv"><span>Créditos de expositor reservados</span><b>${esc(p.expositores)}</b></div>
+    <p>Ao confirmar, a edição ficará visível ao público com inscrições fechadas.</p></section>
+    ${saldo}<p id="ed-publicar-erro" class="erro" role="alert"></p>
+    <button class="btn pri" id="ed-confirmar-publicacao">Confirmar publicação</button>
+    <button class="btn sec" data-go="org-edicoes">Voltar ao rascunho</button>`;
+};
 
 TELAS['org-edicao-form']=async()=>{
   const todas=S.edicoes||await listaEdicoes();S.edicoes=todas;
@@ -2295,7 +2326,9 @@ TELAS['org-edicao-form']=async()=>{
   <h2 style="font-size:17px;margin:20px 0 0">Valores</h2>`})()}
   <label class="check" style="margin:10px 0 4px"><input type="checkbox" id="e-gratis" ${e.gratuita?'checked':''}> <span><b>Grátis pro expositor</b> · ninguém paga pra participar</span></label><div class="g2 precos-ed"><div><label for="e-p2">2 m × 1,30 m (R$)</label><input id="e-p2" class="moeda" inputmode="numeric" placeholder="0,00" value="${moedaTxt(e.preco_2m)}"></div><div><label for="e-p3">3 m × 1,30 m (R$)</label><input id="e-p3" class="moeda" inputmode="numeric" placeholder="0,00" value="${moedaTxt(e.preco_3m)}"></div></div>
   <div id="e-tam-w">
-  <input type="hidden" id="e-total" value=""><input type="hidden" id="e-m3" value="">
+  <label for="e-total">Capacidade de expositores</label><input id="e-total" type="number" min="1" step="1" inputmode="numeric" value="${v('total_espacos')}">
+  <p class="sub">Informe o total de expositores. Se deixar vazio e a edição tiver mapa, a publicação usa as vagas disponíveis no mapa.</p>
+  <input type="hidden" id="e-m3" value="${v('max_3m')}">
   
   </div><div id="e-tam-mapa" class="painel" hidden style="margin:12px 0 0;background:var(--laranja-soft);border-color:transparent;padding:12px 14px"></div>
   <div class="g2"><div><label for="e-mesas">Mesas no local</label><input id="e-mesas" type="number" inputmode="numeric" min="0" value="${e.id?v('mesas_total'):'0'}" placeholder="Não controlar"></div><div><label for="e-cads">Cadeiras no local</label><input id="e-cads" type="number" inputmode="numeric" min="0" value="${e.id?v('cadeiras_total'):'0'}" placeholder="Não controlar"></div></div>
@@ -2327,12 +2360,11 @@ TELAS['org-edicao-form']=async()=>{
   <label for="e-regras">Regras do local</label><textarea id="e-regras">${v('regras')}</textarea>
   ${terminou?`<label for="e-fotos">Link das fotos do evento</label><input id="e-fotos" type="url" inputmode="url" value="${v('link_fotos')}" placeholder="https://drive.google.com/..."><p class="sub" style="margin:4px 0 0;font-size:12px">Quando salvar, os expositores dessa edição veem o botão "Ver fotos do evento".</p>`:`<p class="sub" style="margin:14px 0 0;font-size:13px">O campo do link das fotos aparece aqui depois que a edição terminar, pra quando as fotos estiverem tratadas.</p>`}
   <h2 style="font-size:17px;margin:20px 0 0">Inscrições</h2>
-${e.id?'':'<p class="sub">Abra ou agende as inscrições para publicar a edição. Se deixar os dois campos vazios, a edição fica como rascunho e não usa créditos.</p>'}
-  <label class="check" style="margin-top:10px"><input type="checkbox" id="e-aberta" ${e.inscricoes_abertas?'checked':''}> Abertas agora</label>
+${e.publicada_em?`  <label class="check" style="margin-top:10px"><input type="checkbox" id="e-aberta" ${e.inscricoes_abertas?'checked':''}> Abertas agora</label>
   <label for="e-abre">Ou abrir automaticamente em</label><input id="e-abre" type="datetime-local" value="${e.abre_inscricoes_em?new Date(new Date(e.abre_inscricoes_em).getTime()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,16):''}">
-  <p class="sub" style="margin:4px 0 0;font-size:12px">Deixe a edição pronta e escolha dia e hora: as inscrições abrem sozinhas. Os expositores já veem a edição com a data de abertura.</p></div>
+  <p class="sub" style="margin:4px 0 0;font-size:12px">Deixe a edição pronta e escolha dia e hora: as inscrições abrem sozinhas. Os expositores já veem a edição com a data de abertura.</p>`:'<p class="sub">Salve o rascunho e publique pela lista de edições. Depois, volte aqui para abrir ou agendar as inscrições.</p>'}</div>
   ${perguntasForm(e)}<div class="painel"><b>${temCats()?'Vagas por categoria':'Vagas por segmento'}</b><p class="sub" style="margin:2px 0 6px">Vazio = sem limite. Zero = ${temCats()?'a categoria':'o segmento'} não participa dessa edição.</p>${listaCats().map(s=>`<div class="cota"><span style="flex:1">${esc(s.nome)}</span><input type="number" min="0" data-cota="${s.slug}" value="${cot[s.slug]??''}" style="width:90px" aria-label="Limite de ${esc(s.nome)}"></div>`).join('')}</div>
-  ${await colabForm(e)}<p class="erro" id="e-err"></p><button class="btn pri" id="e-ok">Salvar edição</button>${e.id&&!terminou?(cancelada(e)?`<div class="canc" style="margin-top:16px"><h3>Edição cancelada</h3><p style="margin:0">Cancelada em ${new Date(e.cancelada_em).toLocaleDateString('pt-BR')}.</p><button class="btn sec" data-cancelv="${e.id}" style="margin-top:10px">💸 Reembolsos e créditos</button><button class="btn sec" id="e-descancel" style="margin-top:8px">Desfazer cancelamento</button></div>`:`<button class="btn sec" id="e-cancelar" style="margin-top:10px;color:#9B2C20;border-color:#C0392B">Cancelar edição</button><p class="sub" style="margin-top:6px;font-size:12px;text-align:center">Avisa os inscritos e quem pagou escolhe reembolso ou crédito.</p>`):''}${e.id?`<button class="btn sec" id="e-del" style="margin-top:10px;color:var(--tomate);border-color:var(--tomate-soft)">Excluir edição</button><p class="sub" style="margin-top:6px;font-size:12px;text-align:center">Se tiver inscritos, o app mostra quem foi afetado antes de excluir.</p>`:''}`;
+  ${await colabForm(e)}<p class="erro" id="e-err"></p><button class="btn pri" id="e-ok">${e.publicada_em?'Salvar edição':'Salvar rascunho'}</button>${e.id&&!terminou?(cancelada(e)?`<div class="canc" style="margin-top:16px"><h3>Edição cancelada</h3><p style="margin:0">Cancelada em ${new Date(e.cancelada_em).toLocaleDateString('pt-BR')}.</p><button class="btn sec" data-cancelv="${e.id}" style="margin-top:10px">💸 Reembolsos e créditos</button><button class="btn sec" id="e-descancel" style="margin-top:8px">Desfazer cancelamento</button></div>`:`<button class="btn sec" id="e-cancelar" style="margin-top:10px;color:#9B2C20;border-color:#C0392B">Cancelar edição</button><p class="sub" style="margin-top:6px;font-size:12px;text-align:center">Avisa os inscritos e quem pagou escolhe reembolso ou crédito.</p>`):''}${e.id?`<button class="btn sec" id="e-del" style="margin-top:10px;color:var(--tomate);border-color:var(--tomate-soft)">Excluir edição</button><p class="sub" style="margin-top:6px;font-size:12px;text-align:center">Se tiver inscritos, o app mostra quem foi afetado antes de excluir.</p>`:''}`;
 };
 
 TELAS['org-selecao']=async()=>{
@@ -3511,6 +3543,26 @@ document.addEventListener('click',async ev=>{
     if(r.error){err.textContent=erroMsg(r.error);return}S.fb={};S.fbCom='';await carregaPend(S.edicao?.organizacao_id);toast('Obrigada pelo feedback!');const retorno=S.retornoCuradoria;S.retornoCuradoria=null;if(retorno&&retorno.edicaoId===S.edicao?.id){go('edicao');abrirCuradoria(retorno.params,retorno.monta)}else go('inicio');return}
   /* organizadora */
   if(d.editar){S.edForm=d.editar==='nova'?null:S.edicoes.find(x=>x.id===d.editar);go('org-edicao-form');return}
+  if(d.publicarEdicao){
+    const edicao=(S.edicoes||[]).find(e=>e.id===d.publicarEdicao&&!e.publicada_em&&!cancelada(e));
+    if(!edicao||edicao.organizacao_id!==S.org?.id)return;
+    S.publicarEdicao=edicao;S.previaPublicacao=null;go('org-publicar-edicao');return;
+  }
+  if(b.id==='ed-confirmar-publicacao'){
+    const e=S.publicarEdicao, previa=S.previaPublicacao;
+    if(!e||!previa||e.organizacao_id!==S.org?.id)return;
+    const err=$('#ed-publicar-erro');
+    b.disabled=true;err.textContent='';
+    try{
+      const {data,error}=await sb.rpc('cn_comercial_publicar_edicao',{p_edicao:e.id,p_confirmacao:previa});
+      if(error)throw error;
+      if(!data?.publicada_em)throw new Error('Não foi possível confirmar a publicação.');
+      S.edicoes=null;toast('Edição publicada com inscrições fechadas.');
+      if(S.tela==='org-publicar-edicao'&&S.publicarEdicao===e)await render();
+    }catch(e){err.textContent=erroMsg(e)}
+    finally{b.disabled=false}
+    return;
+  }
   if(d.cancelv){if(!await acessoFinanceiro()){toast('Acesso financeiro restrito');return}S.cancelEd=d.cancelv;go('org-cancel');return}
   if(b.id==='e-cancelar'){abrirCancelar(S.edForm);return}
   if(b.id==='e-descancel'){if(!await acessoFinanceiro()){toast('Acesso financeiro restrito');return}if(!confirm('Desfazer o cancelamento? A edição volta ao normal e as escolhas de reembolso/crédito são apagadas.'))return;const r=await sb.rpc('desfazer_cancelamento',{p_edicao:S.edForm.id});if(r.error){toast(erroMsg(r.error));return}toast('Cancelamento desfeito. Reabra as inscrições se precisar.');S.edForm={...S.edForm,cancelada_em:null};render();return}
@@ -3518,7 +3570,7 @@ document.addEventListener('click',async ev=>{
   if(d.copiapix){try{await navigator.clipboard.writeText(d.copiapix);toast('Pix copiado')}catch{toast(d.copiapix)}return}
   if(d.selecionar){S.orgEdicao=d.selecionar;if(S.novasEd?.[d.selecionar])S.filtroSel='novas';go('org-selecao');return}
   if(b.id==='e-ok'){const err=$('#e-err');err.textContent='';const data=$('#e-data').value;if(!data){err.textContent='Informe a data.';return}
-    const num=id=>{const v=$(id).value;return v===''?null:Number(v)};const prazo=$('#e-prazo').value;
+    const publicada=Boolean(S.edForm?.publicada_em);const prazo=$('#e-prazo').value;
     const fimV=$('#e-fim').value||null;
     if($('#e-diaun')?.checked){const dl=$('#e-dialib').value;if(!dl){err.textContent='Informe o dia liberado pra participação avulsa.';return}if(dl<data||dl>(fimV||data)){err.textContent='O dia liberado precisa estar dentro do período do evento.';return}}if(fimV&&fimV<data){err.textContent='O último dia não pode ser antes do início.';return}
     // Validações cruzadas: impedir edição com informações contraditórias.
@@ -3549,6 +3601,8 @@ document.addEventListener('click',async ev=>{
     if($('#e-gratis')?.checked&&$('#e-sinal')?.checked){falha('Evento gratuito não pode exigir pagamento de sinal.','#e-sinal');return}
     if($('#e-sinal')?.checked){const venc=$('#e-venc')?.value||sugereVenc(data);if(!venc||venc<hojeLocal()||venc>=data){falha('O vencimento do restante deve ser de hoje em diante e anterior ao evento.','#e-venc');return}
     }
+    const capacidade=$('#e-total').value;
+    if(capacidade!==''&&(!Number.isInteger(Number(capacidade))||Number(capacidade)<1)){falha('Informe uma capacidade de expositores inteira e maior que zero.','#e-total');return}
     for(const id of ['#e-mesas','#e-cads','#e-vdia']){const el=$(id);if(el&&el.value!==''&&(!Number.isInteger(Number(el.value))||Number(el.value)<0)){falha('As quantidades devem ser números inteiros não negativos.',id);return}}
     for(const id of ['#e-p2','#e-p3','#e-pu','#e-pdia','#e-est']){const el=$(id);if(el&&el.value.trim()&&(!Number.isFinite(moedaNum(el.value))||moedaNum(el.value)<0)){falha('Os valores não podem ser negativos.',id);return}}
     if($('#e-aberta')?.checked&&$('#e-abre')?.value){falha('Escolha entre abrir inscrições agora ou agendar a abertura.','#e-abre');return}
@@ -3558,7 +3612,7 @@ document.addEventListener('click',async ev=>{
     if($('#e-sinal')?.checked&&!$('#e-gratis')?.checked&&!['#e-p2','#e-p3','#e-pu'].some(id=>moedaNum($(id)?.value||'')>0)){falha('Para cobrar sinal, informe ao menos um preço de vaga.','#e-p2');return}
     for(const c of document.querySelectorAll('[data-cota]')){if(c.value!==''&&(!Number.isInteger(Number(c.value))||Number(c.value)<0)){falha('Os limites por categoria precisam ser números inteiros não negativos.','[data-cota]');return}}
     const pergs=lerPerguntas();if(pergs&&pergs.erro){err.textContent=pergs.erro;return}
-    const reg={...(pergs?{perguntas:pergs}:{}),tipo:$('#e-tipo')?.value||null,gratuita:!!$('#e-gratis')?.checked,titulo:($('#e-tit').value.trim()||S.org.nome).toUpperCase(),endereco:$('#e-end').value.trim()||null,whatsapp_organizacao:$('#e-zap').value.trim()||null,video_estacionamento_url:S.videoForm||null,edital_url:S.editalForm?.url||null,edital_nome:S.editalForm?.nome||null,externa:!!$('#e-externa')?.checked,permite_dia_unico:varios&&!!$('#e-diaun')?.checked&&!!$('#e-dialib')?.value,dia_unico_liberado:$('#e-diaun')?.checked&&$('#e-dialib')?.value?$('#e-dialib').value:null,preco_dia:$('#e-diaun')?.checked&&!$('#e-gratis')?.checked?moedaNum($('#e-pdia').value):null,vagas_dia_unico:$('#e-diaun')?.checked&&$('#e-vdia')?.value!==''?+$('#e-vdia').value:null,data,data_fim:varios&&fimV&&fimV!==data?fimV:null,local:$('#e-local').value.trim(),cidade:$('#e-cidade')?.value.trim()||null,data_montagem:$('#e-dm').value&&$('#e-dm').value!==data?$('#e-dm').value:null,horario_montagem:faixa($('#e-hm1').value,$('#e-hm2').value),horario_feira:faixa($('#e-hf1').value,$('#e-hf2').value),horario_desmontagem:$('#e-hd1').value?'a partir das '+hfmt($('#e-hd1').value):'',preco_2m:$('#e-gratis')?.checked?null:moedaNum($('#e-p2').value),preco_unico:$('#e-gratis')?.checked?null:moedaNum($('#e-pu').value),preco_3m:$('#e-gratis')?.checked?null:moedaNum($('#e-p3').value),valor_estacionamento:moedaNum($('#e-est').value),obs_estacionamento:$('#e-est-obs')?($('#e-est-obs').value.trim()||null):(S.edForm?.obs_estacionamento??null),mapa_id:$('#e-semmapa')?.checked?null:($('#e-mapa').value||null),sem_mapa:!!$('#e-semmapa')?.checked,prazo_escolha_vaga:!$('#e-semmapa')?.checked&&$('#e-mapa')?.value&&prazo?new Date(prazo).toISOString():null,regras:$('#e-regras').value.trim(),link_fotos:$('#e-fotos')?($('#e-fotos').value.trim()||null):(S.edForm?.link_fotos??null),capa_url:S.capaForm||null,...($('#e-pix')?{chave_pix:$('#e-pix').value.trim()||null}:{}),permite_sinal:!$('#e-gratis')?.checked&&!!$('#e-sinal')?.checked,vencimento_restante:$('#e-sinal')?.checked?($('#e-venc')?.value||sugereVenc(data)):null,total_espacos:$('#e-total').value===''?null:+$('#e-total').value,max_3m:$('#e-m3').value===''?null:+$('#e-m3').value,mesas_total:$('#e-mesas').value===''?null:+$('#e-mesas').value,cadeiras_total:$('#e-cads').value===''?null:+$('#e-cads').value,exigir_identificacao_montagem:!!$('#e-ident-mont')?.checked,inscricoes_abertas:$('#e-aberta').checked,abre_inscricoes_em:!$('#e-aberta').checked&&$('#e-abre').value?new Date($('#e-abre').value).toISOString():null};
+    const reg={...(pergs?{perguntas:pergs}:{}),tipo:$('#e-tipo')?.value||null,gratuita:!!$('#e-gratis')?.checked,titulo:($('#e-tit').value.trim()||S.org.nome).toUpperCase(),endereco:$('#e-end').value.trim()||null,whatsapp_organizacao:$('#e-zap').value.trim()||null,video_estacionamento_url:S.videoForm||null,edital_url:S.editalForm?.url||null,edital_nome:S.editalForm?.nome||null,externa:!!$('#e-externa')?.checked,permite_dia_unico:varios&&!!$('#e-diaun')?.checked&&!!$('#e-dialib')?.value,dia_unico_liberado:$('#e-diaun')?.checked&&$('#e-dialib')?.value?$('#e-dialib').value:null,preco_dia:$('#e-diaun')?.checked&&!$('#e-gratis')?.checked?moedaNum($('#e-pdia').value):null,vagas_dia_unico:$('#e-diaun')?.checked&&$('#e-vdia')?.value!==''?+$('#e-vdia').value:null,data,data_fim:varios&&fimV&&fimV!==data?fimV:null,local:$('#e-local').value.trim(),cidade:$('#e-cidade')?.value.trim()||null,data_montagem:$('#e-dm').value&&$('#e-dm').value!==data?$('#e-dm').value:null,horario_montagem:faixa($('#e-hm1').value,$('#e-hm2').value),horario_feira:faixa($('#e-hf1').value,$('#e-hf2').value),horario_desmontagem:$('#e-hd1').value?'a partir das '+hfmt($('#e-hd1').value):'',preco_2m:$('#e-gratis')?.checked?null:moedaNum($('#e-p2').value),preco_unico:$('#e-gratis')?.checked?null:moedaNum($('#e-pu').value),preco_3m:$('#e-gratis')?.checked?null:moedaNum($('#e-p3').value),valor_estacionamento:moedaNum($('#e-est').value),obs_estacionamento:$('#e-est-obs')?($('#e-est-obs').value.trim()||null):(S.edForm?.obs_estacionamento??null),mapa_id:$('#e-semmapa')?.checked?null:($('#e-mapa').value||null),sem_mapa:!!$('#e-semmapa')?.checked,prazo_escolha_vaga:!$('#e-semmapa')?.checked&&$('#e-mapa')?.value&&prazo?new Date(prazo).toISOString():null,regras:$('#e-regras').value.trim(),link_fotos:$('#e-fotos')?($('#e-fotos').value.trim()||null):(S.edForm?.link_fotos??null),capa_url:S.capaForm||null,...($('#e-pix')?{chave_pix:$('#e-pix').value.trim()||null}:{}),permite_sinal:!$('#e-gratis')?.checked&&!!$('#e-sinal')?.checked,vencimento_restante:$('#e-sinal')?.checked?($('#e-venc')?.value||sugereVenc(data)):null,total_espacos:$('#e-total').value===''?null:+$('#e-total').value,max_3m:$('#e-m3').value===''?null:+$('#e-m3').value,mesas_total:$('#e-mesas').value===''?null:+$('#e-mesas').value,cadeiras_total:$('#e-cads').value===''?null:+$('#e-cads').value,exigir_identificacao_montagem:!!$('#e-ident-mont')?.checked,inscricoes_abertas:publicada&&!!$('#e-aberta')?.checked,abre_inscricoes_em:publicada&&!$('#e-aberta')?.checked&&$('#e-abre')?.value?new Date($('#e-abre').value).toISOString():null};
     const acaoSel=$('#e-premio')?.value||'';const acaoNome=acaoSel==='__nova__'?($('#e-acao-nome')?.value||'').trim():acaoSel;if(acaoSel==='__nova__'&&!acaoNome){err.textContent='Informe o nome da ação.';$('#e-acao-nome')?.focus();return}reg.acao_descricao=acaoNome?($('#e-acao-desc')?.value||'').trim()||null:null;reg.roleta=!!acaoNome;reg.premio_nome=acaoNome||null;reg.roleta_limite=reg.roleta?($('#e-rllim')?.value||menosDias(data,2)||null):null;
     {const lg0=($('#e-grupo')?.value||'').trim();if(lg0&&!/^https:\/\/chat\.whatsapp\.com\//i.test(lg0)){err.textContent='O link do grupo precisa começar com https://chat.whatsapp.com/';return}}
     b.disabled=true;const r=S.edForm?.id?await sb.from('edicoes').update(reg).eq('id',S.edForm.id).select(EDICAO_COLUNAS).single():await sb.from('edicoes').insert({...reg,organizacao_id:S.org.id}).select(EDICAO_COLUNAS).single();
@@ -3570,7 +3624,7 @@ document.addEventListener('click',async ev=>{
     {const remov=await sb.from('edicao_cotas').delete().eq('edicao_id',eid);if(remov.error){b.disabled=false;err.textContent=erroMsg(remov.error);return}}
     const cotas=[...document.querySelectorAll('[data-cota]')].filter(i=>i.value!=='').map(i=>({edicao_id:eid,segmento:i.dataset.cota,limite:+i.value}));
     if(cotas.length){const r2=await sb.from('edicao_cotas').insert(cotas);if(r2.error){b.disabled=false;err.textContent=erroMsg(r2.error);return}}
-    {const cb=await enviaColabsForm(eid);S.edicoes=null;toast(cb.erro?'Edição salva, mas um convite de colab não foi: '+cb.erro:cb.ok?`Edição salva e ${cb.ok===1?'convite de colab enviado':cb.ok+' convites de colab enviados'}`:'Edição salva')}go('org-edicoes');return}
+    {const cb=await enviaColabsForm(eid);S.edicoes=null;toast(cb.erro?'Edição salva, mas um convite de colab não foi: '+cb.erro:cb.ok?`Edição salva e ${cb.ok===1?'convite de colab enviado':cb.ok+' convites de colab enviados'}`:(publicada?'Edição salva':'Rascunho salvo. Nenhum crédito utilizado.'))}go('org-edicoes');return}
   if(b.id==='logo-ajustar'){abrirRecorte(S.logo);return}
   if(b.id==='e-edital-tira'){S.editalForm=null;await renderMantendo();return}
   if(b.id==='e-video-tira'){S.videoForm=null;await renderMantendo();return}
@@ -3974,18 +4028,18 @@ function lerAlvo(){const q=new URLSearchParams(location.search),f=q.get('f'),e=q
 const limpaAlvo=()=>guardaAlvo(null);
 async function abrirAlvoEd(){const id=S.alvo?.e;if(!id){go('feira-pub');return}
   if(!S.marca){toast('Antes, cadastre sua marca. Depois o app volta pro evento.');go('marca');return}
-  const {data:ed}=await sb.from('edicoes').select(`${EDICAO_COLUNAS},organizacoes(${ORGCOLS}),edicao_colabs(status,organizacoes(${ORGCOLS}))`).eq('id',id).maybeSingle();limpaAlvo();
+  const {data:ed}=await sb.from('edicoes').select(`${EDICAO_COLUNAS},organizacoes(${ORGCOLS}),edicao_colabs(status,organizacoes(${ORGCOLS}))`).eq('id',id).not('publicada_em','is',null).maybeSingle();limpaAlvo();
   if(!ed){toast('Essa edição não está mais disponível');go('inicio');return}S.edicao=ed;go('edicao')}
 const situacaoEd=e=>cancelada(e)?['Cancelada','n']:abertaJa(e)?['Inscrições abertas','ok']:agendada(e)?['Abre '+quandoAbre(e),'']:['Em breve','n'];
 TELAS['feira-pub']=async()=>{const a=S.alvo||{};let o=null;
-  if(a.e){const {data:ed}=await sb.from('edicoes').select(`id,organizacoes(${ORGCOLS},instagram,descricao)`).eq('id',a.e).maybeSingle();o=ed?.organizacoes||null}
+  if(a.e){const {data:ed}=await sb.from('edicoes').select(`id,organizacoes(${ORGCOLS},instagram,descricao)`).eq('id',a.e).not('publicada_em','is',null).maybeSingle();o=ed?.organizacoes||null}
   if(!o&&a.f){const {data}=await sb.from('organizacoes').select(`${ORGCOLS},instagram,descricao`).eq('slug',a.f).maybeSingle();o=data}
   const sair=`<button class="btn sec" data-pubsair style="margin-top:14px">${S.sessao?'Ver todas os eventos':'Entrar no app'}</button>`;
   if(!o){S.pubOrg=null;return `<h1>Evento não encontrada</h1><p class="sub">O link pode estar errado, ou o evento ainda não está no ar.</p>${sair}`}
   S.pubOrg=o;temaDaTela();const hoje=new Date().toISOString().slice(0,10);
-  const {data:l}=await sb.from('edicoes').select(`${EDICAO_CARD},edicao_colabs(status,organizacoes(${ORGCOLS}))`).eq('organizacao_id',o.id).or(`data.gte.${hoje},data_fim.gte.${hoje}`).order('data');
+  const {data:l}=await sb.from('edicoes').select(`${EDICAO_CARD},edicao_colabs(status,organizacoes(${ORGCOLS}))`).eq('organizacao_id',o.id).not('publicada_em','is',null).or(`data.gte.${hoje},data_fim.gte.${hoje}`).order('data');
   const {data:cl}=await sb.from('edicao_colabs').select('edicao_id').eq('organizacao_id',o.id).eq('status','aceito');let par=[];
-  if(cl?.length){const {data:pe}=await sb.from('edicoes').select(`${EDICAO_CARD},organizacoes(${ORGCOLS}),edicao_colabs(status,organizacoes(${ORGCOLS}))`).in('id',cl.map(x=>x.edicao_id)).or(`data.gte.${hoje},data_fim.gte.${hoje}`);par=pe||[]}
+  if(cl?.length){const {data:pe}=await sb.from('edicoes').select(`${EDICAO_CARD},organizacoes(${ORGCOLS}),edicao_colabs(status,organizacoes(${ORGCOLS}))`).in('id',cl.map(x=>x.edicao_id)).not('publicada_em','is',null).or(`data.gte.${hoje},data_fim.gte.${hoje}`);par=pe||[]}
   let eds=[...(l||[]).map(e=>({...e,organizacoes:o})),...par].filter(e=>!cancelada(e)).sort((x,y)=>x.data<y.data?-1:1);if(a.e)eds.sort((x,y)=>(x.id===a.e?-1:y.id===a.e?1:0));
   const ig=o.instagram?String(o.instagram).replace(/^@/,''):'';
   return `<div class="pub-topo">${berg(76,o)}<div style="min-width:0"><h1 style="margin:0">${esc(o.nome)}</h1><p class="sub" style="margin:2px 0 0">${[o.cidade,ig?'@'+ig:''].filter(Boolean).map(esc).join(' · ')}</p></div></div>
@@ -3996,7 +4050,7 @@ TELAS['feira-pub']=async()=>{const a=S.alvo||{};let o=null;
     :`<div class="vazio">${berg(64,o)}<p class="sub">Nenhuma edição marcada agora. Crie sua conta pra ser avisado quando a próxima abrir.</p></div>`}
   ${sair}`};
 /* link e mensagem pra divulgar */
-function abrirDivulgar(e){const o=S.org;if(!o)return;const url=e?linkEd(e):linkFeira(o);
+function abrirDivulgar(e){const o=S.org;if(!o)return;if(e&&!e.publicada_em){toast('Publique a edição antes de divulgar.');return}const url=e?linkEd(e):linkFeira(o);
   const txt=e?(abertaJa(e)?`As inscrições para ${nomeEd(e)} estão abertas!\n📅 ${periodo(e)}${e.local?'\n📍 '+e.local:''}\n\nConfira os detalhes e participe:\n${url}`:`${nomeEd(e)} vem aí!\n📅 ${periodo(e)}${e.local?'\n📍 '+e.local:''}\n\nConfira as informações da edição:\n${url}`)
     :`Acompanhe as próximas edições da ${o.nome}!\n\nConfira a programação, conheça as oportunidades e saiba como participar:\n${url}`;
   const f=document.createElement('div');f.className='aviso-fundo';
