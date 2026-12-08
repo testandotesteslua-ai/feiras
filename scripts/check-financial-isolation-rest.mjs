@@ -19,8 +19,8 @@ const a='30000000-0000-4000-8000-000000000001',b='30000000-0000-4000-8000-000000
 const ea='30000000-0000-4000-8000-000000000003',eb='30000000-0000-4000-8000-000000000004';
 const ia='30000000-0000-4000-8000-000000000005',ib='30000000-0000-4000-8000-000000000006';
 const pa='30000000-0000-4000-8000-000000000007';
-const preparar=read('supabase/migrations/20261204194319_preparar_acesso_financeiro_autorizado.sql');
-const restringir=read('supabase/migrations/20261204194332_restringir_pix_e_documentos_financeiros.sql');
+const preparar=read('supabase/migrations/20261208112311_preparar_acesso_financeiro_autorizado.sql');
+const restringir=read('supabase/migrations/20261208112401_restringir_pix_e_documentos_financeiros.sql');
 
 async function waitFor(probe,name){
   for(let i=0;i<60;i++){
@@ -127,7 +127,7 @@ for(const migration of [
 ]){
   sql(read('supabase/historico-remoto/'+migration));
 }
-  sql(read('supabase/migrations/20261204180937_seguranca_permissoes_montagem_e_financas.sql'));
+  sql(read('supabase/migrations/20261208112257_seguranca_permissoes_montagem_e_financas.sql'));
   sql(preparar);
   sql(restringir);
   sql(`

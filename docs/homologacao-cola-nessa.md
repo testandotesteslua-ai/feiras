@@ -175,12 +175,12 @@ A `main` e o deploy oficial do Cloudflare Pages continuam em `f0a6592170eb69e550
 
 | Ordem SQL | Migration pendente |
 | --- | --- |
-| 1 | `20261204180937_seguranca_permissoes_montagem_e_financas.sql` |
-| 2 | `20261204194319_preparar_acesso_financeiro_autorizado.sql` |
-| 3 | `20261204194332_restringir_pix_e_documentos_financeiros.sql` |
-| 4 | `20261207174815_integrar_creditos_edicoes_inscricoes.sql` |
-| 5 | `20261207181243_serializar_inscricoes_e_vagas.sql` |
-| 6 | `20261207182249_proteger_entrega_notificacoes.sql` |
+| 1 | `20261208112257_seguranca_permissoes_montagem_e_financas.sql` |
+| 2 | `20261208112311_preparar_acesso_financeiro_autorizado.sql` |
+| 3 | `20261208112401_restringir_pix_e_documentos_financeiros.sql` |
+| 4 | `20261208112408_integrar_creditos_edicoes_inscricoes.sql` |
+| 5 | `20261208112430_serializar_inscricoes_e_vagas.sql` |
+| 6 | `20261208112438_proteger_entrega_notificacoes.sql` |
 
 O histórico oficial termina em `20261203010840`. O repositório tem versões legadas equivalentes com timestamps diferentes, registradas em `supabase/historico-remoto/README.md`. Validar o lote explícito acima preservando os identificadores. A suíte usa fixtures em PostgreSQL/PGlite, sem restauração do esquema oficial completo.
 
@@ -224,3 +224,20 @@ Edge Functions verificadas ativas após a publicação. `comercial-mercado-pago-
 As contagens permaneceram em 13 edições e 13 inscrições, com zero inscrições sem edição e zero organizações comercialmente habilitadas para compra de teste. As quatro RPCs verificadas de Pix, CPF, curadoria e vaga estavam disponíveis. A leitura direta de Pix por visitante e de CPF por usuário autenticado foi negada nos privilégios do banco. Cinco jobs ficaram ativos. Abertura agendada e o job de processamento de push já tinham duas execuções bem-sucedidas cada e nenhuma falha registrada na consulta. Isso não comprova entrega ao dispositivo. As seis funções atualizadas responderam à sondagem HTTP `OPTIONS` com os códigos esperados pelo código, incluindo 405 nas funções que exigem outro método.
 
 Os PRs #12, #13, #15 e #16 foram marcados como incorporados pelo GitHub. #17 e #18 ainda aparecem abertos nas bases empilhadas, embora os dois commits estejam na `main`. A revisão dos PRs #2 e #10 consta na seção anterior. A homologação local registrou 56 testes aprovados. O ambiente bloqueou o acesso direto ao site publicado. Permanecem pendentes a revisão autenticada de produção em mobile e desktop, push até o dispositivo e a aprovação e conciliação OAuth com contas sandbox.
+
+### Acompanhamento pós-implantação em 08/12/2026
+
+As seis versões aplicadas foram alinhadas no diretório `supabase/migrations` aos identificadores registrados no Supabase. As assinaturas dos seis arquivos com o prefixo `SET LOCAL lock_timeout = '5s';` conferiram com as do histórico oficial. O SQL dos arquivos foi preservado e nenhuma migration foi reaplicada. A reconciliação das divergências legadas anteriores a esse lote continua registrada no histórico remoto do repositório.
+
+O GitHub retornou que #17 e #18 não têm commits adicionais em relação à `main`. Ambos foram encerrados sem apagar as branches. Seus commits originais continuam na ancestralidade da `main`.
+
+A interface diferencia pedido de reembolso, devolução declarada com confirmação pendente, confirmação pelo provedor e registro antigo sem confirmação. Somente a declaração manual tem ação de retirada. A leitura usa a política já aplicada e a escrita continua na RPC financeira existente. O ajuste não cria integração de confirmação de reembolso com o provedor.
+
+A função `ler-planta` foi conferida na v14. Sua atualização segue bloqueada pela revisão automática por envolver envio de imagens de plantas à API da Anthropic. O painel e a API de backups do Supabase continuam inacessíveis neste ambiente, assim como a conexão PostgreSQL direta. Não houve confirmação de um arquivo de backup restaurável nem teste de restauração. A restauração deve ser exercitada em destino isolado.
+
+#### Roteiro para o reteste conclusivo
+
+- Usar contas de vendedor e comprador sandbox, um evento e uma inscrição de teste autorizados. Na emissão OAuth, guardar versão da Edge Function, referência, vendedor, moeda, valor e evidência de comissão zero. Usar uma inscrição sem preferência anterior.
+- Testar uma compra sandbox sem voltar ao app. Correlacionar webhook espontâneo, consulta ao provedor, baixa no Supabase e extrato de teste do vendedor. Repetir a notificação para verificar idempotência. Em casos separados, conferir recusa, cancelamento e reversão autorizada. Registrar horários e identificadores de teste, sem credenciais ou dados pessoais.
+- Para a contratação comercial, habilitar somente uma organização designada para sandbox e verificar pedido, preço calculado no servidor, conciliação de teste, crédito único, reserva e liberação. Preservar os preços cadastrados. A consulta desta rodada encontrou zero organizações habilitadas para compra de teste.
+- Para homologação no ambiente oficial, usar perfis de teste de expositor, organizadora, equipe com e sem finanças e administração. Conferir permissões, inscrição, vaga, devolução e suporte em mobile e desktop. Para push, subscrever um navegador de teste, emitir um aviso para a edição designada e confirmar a entrega e a deduplicação no dispositivo. Cinco jobs ativos e ausência de falhas no Cron foram confirmados após a implantação. A entrega ao dispositivo segue pendente.

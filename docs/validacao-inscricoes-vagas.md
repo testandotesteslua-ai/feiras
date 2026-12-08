@@ -1,6 +1,6 @@
 # Cola Nessa · Etapa 04
 
-A migration `20261207181243_serializar_inscricoes_e_vagas.sql` usa a trava por edição que a Etapa 03 usa para a curadoria. Uma operação concorrente pode receber `55P03` e ser repetida. O painel já repete automaticamente a decisão da curadoria nesses casos. Uma falha de capacidade preserva o estado anterior da inscrição, da decisão e dos créditos.
+A migration `20261208112430_serializar_inscricoes_e_vagas.sql` usa a trava por edição que a Etapa 03 usa para a curadoria. Uma operação concorrente pode receber `55P03` e ser repetida. O painel já repete automaticamente a decisão da curadoria nesses casos. Uma falha de capacidade preserva o estado anterior da inscrição, da decisão e dos créditos.
 
 | Fluxo | Regra |
 | --- | --- |

@@ -13,10 +13,10 @@ Complemento da [auditoria de segurança](auditoria-seguranca-etapa-01.md). A API
 
 ## Implantação coordenada
 
-1. Conferir conflitos de política e de definições com o trabalho paralelo. Aplicar primeiro em uma cópia isolada com o esquema completo. A migration anterior `20261204180937_seguranca_permissoes_montagem_e_financas.sql` faz parte da base testada.
-2. Aplicar `20261204194319_preparar_acesso_financeiro_autorizado.sql`. Esta etapa adiciona a permissão e as consultas, sem restringir as consultas antigas. Conferir as equipes que precisam de acesso financeiro e delegar pela conta proprietária.
+1. Conferir conflitos de política e de definições com o trabalho paralelo. Aplicar primeiro em uma cópia isolada com o esquema completo. A migration anterior `20261208112257_seguranca_permissoes_montagem_e_financas.sql` faz parte da base testada.
+2. Aplicar `20261208112311_preparar_acesso_financeiro_autorizado.sql`. Esta etapa adiciona a permissão e as consultas, sem restringir as consultas antigas. Conferir as equipes que precisam de acesso financeiro e delegar pela conta proprietária.
 3. Publicar o frontend compatível e a Edge Function legada `pagamento-inscricao-teste`, caso continue ativa. Confirmar a versão nova na hospedagem. O PR em rascunho pode gerar uma prévia que ainda aponta ao banco oficial; usar o ambiente de teste coordenado para validar a interface.
-4. Aplicar `20261204194332_restringir_pix_e_documentos_financeiros.sql`. Conferir as consultas autorizadas, a listagem pública e a atualização do aplicativo nos dispositivos. Repetir a verificação de documentos por meio da Storage API e da filtragem dos eventos de Realtime no stack completo. A fixture testa as políticas usando a tabela de armazenagem via PostgREST, sem gerar URLs assinadas reais.
+4. Aplicar `20261208112401_restringir_pix_e_documentos_financeiros.sql`. Conferir as consultas autorizadas, a listagem pública e a atualização do aplicativo nos dispositivos. Repetir a verificação de documentos por meio da Storage API e da filtragem dos eventos de Realtime no stack completo. A fixture testa as políticas usando a tabela de armazenagem via PostgREST, sem gerar URLs assinadas reais.
 5. Em caso de regressão de interface, restaurar na ordem inversa: permissões compatíveis antes do frontend antigo. As funções novas podem permanecer durante esse retorno. A reversão que restabeleça leitura ampla de dados privados precisa de avaliação conjunta e janela controlada.
 
 ## Testes executados

@@ -1,6 +1,6 @@
 # Cola Nessa · Etapa 05
 
-A migration `20261207182249_proteger_entrega_notificacoes.sql` reaproveita a configuração de push, as preferências, as assinaturas, as políticas de suporte e os quatro agendamentos existentes no Supabase. O agendamento que verificava a abertura agora processa a fila de push. O agendamento que efetivamente abre inscrições continua rodando a cada minuto.
+A migration `20261208112438_proteger_entrega_notificacoes.sql` reaproveita a configuração de push, as preferências, as assinaturas, as políticas de suporte e os quatro agendamentos existentes no Supabase. O agendamento que verificava a abertura agora processa a fila de push. O agendamento que efetivamente abre inscrições continua rodando a cada minuto.
 
 | Fluxo | Regra |
 | --- | --- |

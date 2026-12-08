@@ -1,6 +1,6 @@
 # Cola Nessa · Etapa 03
 
-A migration `20261207174815_integrar_creditos_edicoes_inscricoes.sql` conecta o motor comercial existente à publicação, à curadoria, à desistência e ao encerramento. O catálogo, os preços e as preferências de pagamento foram preservados. Planos do organizador e pagamentos dos expositores continuam em fluxos separados, sem split ou comissão. Compras continuam disponíveis somente na homologação autorizada, nos termos da configuração existente.
+A migration `20261208112408_integrar_creditos_edicoes_inscricoes.sql` conecta o motor comercial existente à publicação, à curadoria, à desistência e ao encerramento. O catálogo, os preços e as preferências de pagamento foram preservados. Planos do organizador e pagamentos dos expositores continuam em fluxos separados, sem split ou comissão. Compras continuam disponíveis somente na homologação autorizada, nos termos da configuração existente.
 
 ## Regras implementadas
 

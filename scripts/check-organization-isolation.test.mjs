@@ -21,7 +21,7 @@ for(const migration of [
 ]){
   await db.exec(await load('../supabase/historico-remoto/'+migration));
 }
-await db.exec(await load('../supabase/migrations/20261204180937_seguranca_permissoes_montagem_e_financas.sql'));
+await db.exec(await load('../supabase/migrations/20261208112257_seguranca_permissoes_montagem_e_financas.sql'));
 const { orgA,orgB,editionA,editionB,ownerA,ownerB,sellerA,sellerB,team,editor,cleaner,admin,insA,insB,insNew,mapA,mapB,spotA,spotB,brandA,brandB,requestA,requestB } = ids;
 await db.exec(`
   insert into organizacoes values ('${orgA}','ativa'),('${orgB}','pendente');
@@ -240,8 +240,8 @@ test('cancelamento desliga renovação local, é idempotente e preserva o estado
 });
 
 test('CPF de montagem só sai pela RPC para titular, proprietária, admin ou equipe delegada',async()=>{
-  const preparar=await load('../supabase/migrations/20261204194319_preparar_acesso_financeiro_autorizado.sql');
-  const restringir=await load('../supabase/migrations/20261204194332_restringir_pix_e_documentos_financeiros.sql');
+  const preparar=await load('../supabase/migrations/20261208112311_preparar_acesso_financeiro_autorizado.sql');
+  const restringir=await load('../supabase/migrations/20261208112401_restringir_pix_e_documentos_financeiros.sql');
   // Executa a definição e os grants de CPF do rollout na mesma fixture em memória.
   const inicio=preparar.indexOf('create function public.cn_cpf_montadores');
   const fim=preparar.indexOf('$$;',inicio)+3;

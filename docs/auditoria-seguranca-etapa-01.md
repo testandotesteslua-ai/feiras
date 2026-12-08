@@ -48,7 +48,7 @@ As permissões críticas comerciais são aplicadas no backend. O catálogo remot
 - Validação em Chromium com rede simulada e os bundles reais versionados passou para login sem tokens legados, geração de PDF e Excel e leitura de PDF. Nenhum comprovante real foi aberto.
 - `deno check --no-lock` passou para as quatro Edge Functions editadas.
 - `npm audit` foi executado em um diretório descartável com as bibliotecas npm relevantes antes e depois. Após a atualização, restou o alerta do XLSX 0.18.5 do espelho npm. O app passou a usar o artefato oficial SheetJS 0.20.3, validado no navegador.
-- Arquivos alterados: `index.html`, pacotes comerciais, de exclusão e de IA, diagnóstico OAuth de teste, a migration `20261204180937_seguranca_permissoes_montagem_e_financas.sql`, dois testes e a fixture SQL. A branch `seguranca-etapa-01` parte de `f0a6592`.
+- Arquivos alterados: `index.html`, pacotes comerciais, de exclusão e de IA, diagnóstico OAuth de teste, a migration `20261208112257_seguranca_permissoes_montagem_e_financas.sql`, dois testes e a fixture SQL. A branch `seguranca-etapa-01` parte de `f0a6592`.
 
 ## Itens para a auditoria paralela
 
