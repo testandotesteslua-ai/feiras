@@ -1,0 +1,34 @@
+# Cola Nessa · Homologação funcional em 08/12/2026
+
+A execução usou o projeto Supabase oficial e a versão publicada no Cloudflare para as verificações remotas. Os cenários que exigiam escrita ou contas de teste também foram exercitados em PostgreSQL, GoTrue, PostgREST e Chromium descartáveis quando havia fixtures. O proxy deste ambiente recusou o acesso ao domínio do Pages. Os resultados de navegador e de GoTrue local não equivalem a sessões no site oficial.
+
+## Checklist
+
+| Cenário | Resultado | Evidência |
+| --- | --- | --- |
+| Consulta pública de edições, organizações e mapa | **Aprovado após correção** | Antes, `401` com erro de permissão em `is_membro`. Após a migration `20261208131900`, API oficial `200`: 13 edições, 2 organizações, 1 mapa, 18 vagas e consulta a colaboradores públicos sem registros. O teste local confirmou que rascunhos seguem invisíveis para visitantes. |
+| Cadastro e autenticação | **Dependente de intervenção manual** | GoTrue descartável aprovou cadastro e login e rejeitou senha errada. Auth oficial respondeu `200` no health e rejeitou cadastro e login vazios. Falta sessão oficial com confirmação de e-mail. |
+| Administração, organização, exposição e colaboração | **Dependente de intervenção manual** | Sete sessões locais, mais visitante. Matriz passou com administração, duas proprietárias, duas expositoras e equipe com e sem finanças. O oficial tem zero colaboradores com finanças. É preciso designar uma conta descartável para delegação e teste. |
+| Permissões individuais | **Aprovado** | Isolamento, delegação e revogação na mesma sessão passaram em GoTrue e PostgREST locais. Chamadas sem sessão na API oficial continuaram sem acesso direto a CPF e chave Pix. |
+| Criar e publicar edições | **Aprovado** | Rascunho, publicação com autorização, abertura agendada, concorrência e alocação testados em dados fictícios. Falta repetir pela interface oficial com edição descartável. |
+| Inscrição gratuita | **Aprovado** | Inscrição pública, edição experimental, limites e confirmação passaram localmente. Falta completar a jornada pela interface oficial. |
+| Inscrição paga | **Dependente de intervenção manual** | Origens, conciliação, reversão e segurança de checkout passaram com provedor simulado. O oficial tem uma baixa OAuth de 04/12, anterior à versão 73 da função. |
+| Inscrição patrocinada | **Dependente de intervenção manual** | A suíte local bloqueou a gravação direta não autorizada de isenção. Falta exercitar a jornada completa com patrocinadora e inscrição de teste no painel oficial. |
+| Aprovação e escolha de vagas | **Aprovado** | Curadoria, capacidade, últimas vagas em disputa, alocação, troca e liberação testadas em PostgreSQL e PostgREST locais. |
+| Pré-inscrições | **Aprovado** | Vínculo sem duplicação e preservação da ordem testados localmente. Não havia pré-inscrições oficiais na consulta. |
+| Cancelamento e devolução | **Aprovado** | Cancelamento e liberação de créditos/vagas passaram localmente. A interface distingue pedido, declaração, confirmação e legado. A confirmação de uma reversão real no provedor ainda integra o reteste sandbox. |
+| Planos e créditos comerciais | **Reprovado no checkout oficial** | RPCs de cotação, liquidação idempotente, reserva, consumo e liberação passaram localmente. O oficial tem duas organizações habilitadas e nenhum pedido, mas a origem oficial recebe `503 – Homologação comercial indisponível`. Preflight recebeu `405`. O handler bloqueia o POST antes do checkout quando `CN_COMERCIAL_MP_TESTE` não está em `true`. A origem oficial também precisa estar autorizada em `CN_COMERCIAL_ORIGEM_TESTE`. |
+| Notificações | **Dependente de intervenção manual** | Cinco jobs ativos e zero falhas de Cron na hora consultada. A fila, reenvios e deduplicação passaram localmente. O envio anterior foi aceito pelo serviço. Falta confirmação no aparelho. |
+| Suporte | **Aprovado** | Protocolo privado, isolamento dos chamados, histórico, contagem de não lidas e reenvios passaram com teste local. |
+| Leitura de plantas | **Dependente de intervenção manual** | Edge v15 ativa. Oficial respondeu `401` sem sessão. Cota, vínculo e formato do pedido foram validados com serviços simulados. Falta interpretar uma planta fictícia usando sessão oficial. |
+| Responsividade mobile e desktop | **Dependente de intervenção manual** | Tela de entrada servida localmente, com APIs simuladas, passou em 360, 390, 768 e 1440 px sem transbordamento horizontal ou erro JavaScript. As áreas autenticadas do site oficial ainda precisam de revisão. |
+| Exclusão de conta descartável | **Dependente de intervenção manual** | GoTrue local e código da Edge removeram a conta fictícia e impediram novo login. Confirmação incorreta e vínculo foram bloqueados na fixture. A Edge oficial recusou operação sem sessão. Falta exercitar com uma conta criada exclusivamente para descarte no oficial. |
+| Recuperação de senha | **Dependente de intervenção manual** | GoTrue local emitiu link de recuperação, aceitou o token, trocou a senha e rejeitou a anterior. A API oficial rejeitou pedido sem endereço. Falta receber e abrir o e-mail oficial numa caixa de teste. |
+
+A suíte local registrou 56 aprovações, além das verificações específicas de aceite de roles da API, isolamento financeiro, recuperação, exclusão e layout. O lote histórico de migrations e os dados existentes foram preservados. A única migration nova corrige políticas de leitura pública. A Edge de plantas já estava na v15 no Supabase, e o controle de vínculo foi incorporado à mesma linha de código usada pela versão oficial.
+
+## Pagamentos sandbox que precisam da Luana
+
+1. **Inscrição OAuth.** Entrar na Feira A como organizadora e confirmar o vendedor sandbox. Com expositora separada, gerar uma preferência nova em edição de teste, com preço cadastrado e sem comissão ou split. Usar exclusivamente uma conta compradora sandbox e concluir sem retornar ao app até o teste do webhook. Confirmar no extrato de teste o vendedor, o recebimento e o valor. Correlacionar a transação com a baixa no Supabase e testar uma repetição idempotente do webhook. Em uma cobrança de teste separada, verificar cancelamento ou reversão.
+2. **Contratação comercial.** Configurar primeiro `CN_COMERCIAL_MP_TESTE=true`, a origem oficial em `CN_COMERCIAL_ORIGEM_TESTE` e confirmar que `CN_MP_TOKEN_TESTE`, `CN_MP_VENDEDOR_TESTE` e `CN_MP_WEBHOOK_TESTE` correspondem ao sandbox. Esses valores pertencem ao gerenciador de segredos do Supabase. Repetir preflight e checkout com proprietária de teste. Abrir somente o `sandbox_init_point`, pagar com comprador sandbox e confirmar `live_mode=false`, pedido, cotação vigente, crédito único e liberação de reserva. Usar um pedido dedicado aos testes.
+3. **Evidências.** Guardar horário, versão e referência de cada tentativa, código de erro do provedor quando houver, e resultado observado no dispositivo. Evitar dados pessoais e credenciais nas evidências.
