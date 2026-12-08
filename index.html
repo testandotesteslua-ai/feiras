@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="color-scheme" content="light">
 <meta name="theme-color" content="#10083D">
-<meta name="app-versao" content="202612081129">
+<meta name="app-versao" content="202612081145">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Colanessa · expositores e eventos</title>
@@ -3290,7 +3290,7 @@ document.addEventListener('click',async ev=>{
         throw new Error(detalhe?.erro||'Não foi possível consultar o pagamento de teste.');
       }
       if(!data.encontrados){status.textContent='Essa operação não corresponde ao pedido selecionado.';return}
-      if(!data.processados){status.textContent='A operação foi encontrada, mas não atendeu às regras de conciliação sandbox.';return}
+      if(!data.processados){status.textContent=data.motivo||'A operação foi encontrada, mas não atendeu às regras de conciliação sandbox.';return}
       if(S.tela==='org-planos'&&S.org?.id===d.cnOrg){
         await renderMantendo();
         const aviso=$('#cn-comercial-conciliacao-status');

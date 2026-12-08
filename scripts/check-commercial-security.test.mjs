@@ -127,7 +127,12 @@ test('conciliação por operação consulta apenas a transação indicada e exig
   assert.deepEqual(await (await consultar()).json(),{encontrados:0,processados:0,falhas:0});
   for(const campos of [{live_mode:true},{collector_id:4321},{payment_type_id:'account_money'}]){
     atual={...confirmado,...campos};
-    assert.deepEqual(await (await consultar()).json(),{encontrados:1,processados:0,falhas:0});
+    const resultado=await (await consultar()).json();
+    assert.equal(resultado.encontrados,1);
+    assert.equal(resultado.processados,0);
+    assert.equal(resultado.falhas,0);
+    assert.match(resultado.motivo,campos.live_mode ? /live_mode=true/ :
+      campos.collector_id ? /recebedor/ : /meio informado/);
   }
   assert.equal(liquidacoes,0);
   atual=confirmado;

@@ -147,32 +147,42 @@ async function webhook(req: Request, url: URL) {
   if (String(evento.data?.id) !== id) throw new ErroHttp(400, "Referência divergente");
   const vendedor = await validarVendedor();
   const pagamento = await mp("/v1/payments/" + id);
-  return responder(200, { processado: await liquidarVerificado(id, vendedor, pagamento) });
+  return responder(200, { processado: await liquidarVerificado(id, vendedor, pagamento) === null });
 }
 
 async function liquidarVerificado(id: string, vendedor: string, pagamento: Record<string, unknown>) {
   const referencia = String(pagamento.external_reference ?? "");
   const pedido = referencia.startsWith(REFERENCE) ? referencia.slice(REFERENCE.length) : "";
-  if (String(pagamento.id) !== id || !UUID.test(pedido) || String(pagamento.collector_id) !== vendedor ||
-      pagamento.live_mode !== false || pagamento.currency_id !== "BRL") {
-    return false;
+  if (String(pagamento.id) !== id || !UUID.test(pedido)) {
+    return "O Mercado Pago retornou uma referência de pagamento inválida.";
   }
+  if (String(pagamento.collector_id) !== vendedor) {
+    return "O recebedor informado pelo Mercado Pago não corresponde ao vendedor de teste configurado.";
+  }
+  if (pagamento.live_mode !== false) {
+    return pagamento.live_mode === true
+      ? "A API do Mercado Pago marcou a operação como live_mode=true. O pedido continua em aberto e nenhum crédito foi liberado."
+      : "A API do Mercado Pago não confirmou que a operação foi feita no sandbox.";
+  }
+  if (pagamento.currency_id !== "BRL") return "O Mercado Pago retornou uma moeda diferente de real.";
   const meio = pagamento.payment_method_id === "pix" ? "pix"
     : pagamento.payment_type_id === "credit_card" ? "cartao" : null;
+  if (!meio) return "O meio informado pelo Mercado Pago não foi Pix ou cartão de crédito.";
   const valor = pagamento.transaction_amount;
-  if (typeof valor !== "number" || !Number.isFinite(valor)) return false;
+  if (typeof valor !== "number" || !Number.isFinite(valor)) return "O Mercado Pago retornou um valor inválido.";
   const centavos = Math.round(valor * 100);
   const atualizado = Date.parse(String(pagamento.date_last_updated));
-  if (!meio || !Number.isSafeInteger(centavos) ||
-      centavos <= 0 || Math.abs(centavos / 100 - valor) > 1e-8 || !Number.isFinite(atualizado)
-      || typeof pagamento.status !== "string" || !/^[a-z_]{1,30}$/.test(pagamento.status)) {
-    return false;
+  if (!Number.isSafeInteger(centavos) || centavos <= 0 || Math.abs(centavos / 100 - valor) > 1e-8 ||
+      !Number.isFinite(atualizado) || typeof pagamento.status !== "string" || !/^[a-z_]{1,30}$/.test(pagamento.status)) {
+    return "O Mercado Pago retornou valor, data ou status inválido.";
   }
   const resultado = await rpc("cn_comercial_liquidar_teste", {
     p_pedido: pedido, p_pagamento: id, p_estado: pagamento.status, p_valor: centavos,
     p_atualizado: new Date(atualizado).toISOString(), p_meio: meio,
   });
-  return resultado !== "desconhecido" && resultado !== "divergente";
+  if (resultado === "desconhecido") return "O pedido não está disponível para conciliação sandbox.";
+  if (resultado === "divergente") return "O valor ou o meio de pagamento diverge do pedido.";
+  return null;
 }
 
 async function conciliar(req: Request, origin: string) {
@@ -190,8 +200,11 @@ async function conciliar(req: Request, origin: string) {
   if (idPagamento) {
     const pagamento = await mp("/v1/payments/" + idPagamento);
     const corresponde = pagamento.external_reference === referencia;
-    const processado = corresponde && await liquidarVerificado(idPagamento, vendedor, pagamento);
-    return responder(200, { encontrados: Number(corresponde), processados: Number(processado), falhas: 0 }, origin);
+    if (!corresponde) return responder(200, { encontrados: 0, processados: 0, falhas: 0 }, origin);
+    const motivo = await liquidarVerificado(idPagamento, vendedor, pagamento);
+    return responder(200, {
+      encontrados: 1, processados: Number(motivo === null), falhas: 0, ...(motivo && { motivo }),
+    }, origin);
   }
   const consulta = new URLSearchParams({
     sort: "date_created", criteria: "desc", range: "date_created", external_reference: referencia,
@@ -208,7 +221,7 @@ async function conciliar(req: Request, origin: string) {
     const id = String(item.id);
     const pagamento = await mp("/v1/payments/" + id);
     if (pagamento.external_reference !== referencia) return false;
-    return await liquidarVerificado(id, vendedor, pagamento);
+    return await liquidarVerificado(id, vendedor, pagamento) === null;
   }));
   const processados = resultados.filter((r) => r.status === "fulfilled" && r.value).length;
   const falhas = resultados.filter((r) => r.status === "rejected").length;
