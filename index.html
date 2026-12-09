@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="color-scheme" content="light">
 <meta name="theme-color" content="#10083D">
-<meta name="app-versao" content="202612081700">
+<meta name="app-versao" content="202612091456">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Colanessa · expositores e eventos</title>
@@ -1367,7 +1367,7 @@ let temaAtual=null;function aplicarTema(o){const c=coresDe(o),chave=c?JSON.strin
 function temaDaTela(){if(telaAdmin())return aplicarTema(null);if(S.tela==='feira-pub')return aplicarTema(S.pubOrg||null);if(S.papel==='organizadora'&&S.org)return aplicarTema(S.org);if(['edicao','mapa','montagem'].includes(S.tela)&&S.edicao?.organizacoes)return aplicarTema(S.edicao.organizacoes);aplicarTema(null)}
 const nomeEd=e=>e?.titulo||e?.organizacoes?.nome||S.org?.nome||'Edição';
 const ORGCOLS='id,nome,slug,cor_primaria,cor_destaque,logo_url,status,vaga_menor,vaga_maior,vaga_fundo,cidade,tipo,categorias';
-const EDICAO_COLUNAS='id,organizacao_id,publicada_em,titulo,data,data_fim,data_montagem,local,endereco,capa_url,mapa_id,horario_montagem,horario_feira,horario_desmontagem,preco_2m,preco_3m,preco_unico,preco_dia,valor_estacionamento,video_estacionamento_url,regras,link_fotos,whatsapp_organizacao,link_pagamento,permite_sinal,vencimento_restante,inscricoes_abertas,abre_inscricoes_em,aviso_abertura_enviado,prazo_escolha_vaga,total_espacos,max_3m,permite_dia_unico,dia_unico_liberado,vagas_dia_unico,mesas_total,cadeiras_total,roleta,roleta_limite,criado_em,obs_estacionamento,edital_url,edital_nome,externa,cancelada_em,motivo_cancelamento,cancel_prazo,credito_edicao_id,sem_mapa,premio_nome,cidade,tipo,perguntas,gratuita,cancel_modo,cancel_pct,exigir_identificacao_montagem,acao_descricao';
+const EDICAO_COLUNAS='id,organizacao_id,publicada_em,arquivada_em,titulo,data,data_fim,data_montagem,local,endereco,capa_url,mapa_id,horario_montagem,horario_feira,horario_desmontagem,preco_2m,preco_3m,preco_unico,preco_dia,valor_estacionamento,video_estacionamento_url,regras,link_fotos,whatsapp_organizacao,link_pagamento,permite_sinal,vencimento_restante,inscricoes_abertas,abre_inscricoes_em,aviso_abertura_enviado,prazo_escolha_vaga,total_espacos,max_3m,permite_dia_unico,dia_unico_liberado,vagas_dia_unico,mesas_total,cadeiras_total,roleta,roleta_limite,criado_em,obs_estacionamento,edital_url,edital_nome,externa,cancelada_em,motivo_cancelamento,cancel_prazo,credito_edicao_id,sem_mapa,premio_nome,cidade,tipo,perguntas,gratuita,cancel_modo,cancel_pct,exigir_identificacao_montagem,acao_descricao';
 const INSCRICAO_COLUNAS='cancelamento_individual_em,cancelamento_individual_motivo,cancelamento_individual_modo,id,edicao_id,marca_id,dono,tamanho,status,produtos,estrutura,dia_unico,ciente_curadoria,monta_no_dia,isento,pago,pago_sinal,ordem_pagamento,comprovante_novo,vaga_id,roleta,roleta_itens,criado_em,dias_combinados,monta_respondido,divide_com,gazebo,cancel_escolha,cancel_escolhido_em,reembolsado_em,credito_destino,categoria,respostas';
 const PRE_INSCRICAO_COLUNAS='id,edicao_id,nome,segmento_txt,tamanho,dia_unico,pago,pago_sinal,ordem_pagamento,inscricao_id,criado_em';
 
@@ -1443,7 +1443,7 @@ async function carregarUsuario(){
   S.admin=!!p.data?.eh_admin;S.expositorAtivo=p.data?.expositor_ativo!==false;S.marca=m.data;S.orgs=og.data||[];S.pushOk=!!vp.data;S.pushRegistered=false;
   await escolherModo();
   S.tela=S.papel==='organizadora'?'org-edicoes':'inicio';
-  if(S.alvo){if(S.papel!=='organizadora'&&S.alvo.e){if(!S.marca){S.tela='marca';setTimeout(()=>toast('Antes, cadastre sua marca. Depois o app volta pro evento.'),600)}else{const {data:edL}=await sb.from('edicoes').select(`${EDICAO_COLUNAS},organizacoes(${ORGCOLS}),edicao_colabs(status,organizacoes(${ORGCOLS}))`).eq('id',S.alvo.e).not('publicada_em','is',null).maybeSingle();limpaAlvo();if(edL){S.edicao=edL;S.tela='edicao'}}}else S.tela='feira-pub'}
+  if(S.alvo){if(S.papel!=='organizadora'&&S.alvo.e){if(!S.marca){S.tela='marca';setTimeout(()=>toast('Antes, cadastre sua marca. Depois o app volta pro evento.'),600)}else{const {data:edL}=await sb.from('edicoes').select(`${EDICAO_COLUNAS},organizacoes(${ORGCOLS}),edicao_colabs(status,organizacoes(${ORGCOLS}))`).eq('id',S.alvo.e).not('publicada_em','is',null).is('arquivada_em',null).maybeSingle();limpaAlvo();if(edL){S.edicao=edL;S.tela='edicao'}}}else S.tela='feira-pub'}
   const qs=new URLSearchParams(location.search),ab=qs.get('abrir'),abId=qs.get('id');
   if(S.papel!=='organizadora'){if(S.pushOk&&pushSuporta()&&Notification.permission==='granted')await assinaPush(false).catch(()=>false);
     if(ab==='ed'&&abId){
@@ -1682,7 +1682,7 @@ const diaCurto=d=>{if(!d)return'';const[a,m,dd]=d.split('-');return `${dd}/${m}`
 const periodo=e=>{if(!(e.data_fim&&e.data_fim!==e.data))return dataBR(e.data);const[a1,m1,d1]=e.data.split('-'),[a2,m2,d2]=e.data_fim.split('-');return m1===m2&&a1===a2?`${+d1}–${dataBR(e.data_fim)}`:`${dataBR(e.data).replace(/ \d{2}$/,'')} – ${dataBR(e.data_fim)}`};
 async function listarProximas(){
   const hoje=new Date().toISOString().slice(0,10);
-  const {data,error}=await sb.from('edicoes').select(`${EDICAO_CARD},organizacoes!inner(${ORGCOLS}),edicao_colabs(status,organizacoes(${ORGCOLS}))`).eq('organizacoes.status','ativa').not('publicada_em','is',null).or(`data.gte.${hoje},data_fim.gte.${hoje}`).order('data');if(error)throw error;
+  const {data,error}=await sb.from('edicoes').select(`${EDICAO_CARD},organizacoes!inner(${ORGCOLS}),edicao_colabs(status,organizacoes(${ORGCOLS}))`).eq('organizacoes.status','ativa').not('publicada_em','is',null).is('arquivada_em',null).or(`data.gte.${hoje},data_fim.gte.${hoje}`).order('data');if(error)throw error;
   return data||[];
 }
 const blocoEdital=e=>e&&e.edital_url?`<a class="edital" href="${hrefSeguro(e.edital_url)}" target="_blank" rel="noopener"><span class="ic">📄</span><span style="flex:1;min-width:0"><b>Edital do evento</b><small>Como vai funcionar ${e.titulo?'a '+esc(nomeEd(e)):'o evento'}. Leia antes de se inscrever!</small></span><span class="vai">Ler</span></a>`:'';
@@ -1873,7 +1873,7 @@ TELAS.inicio=async()=>{
   const mins=(await juntarFinanceiro(mi)).filter(x=>x.edicoes),ids=new Set(mins.map(x=>x.edicao_id));
   const disponiveis=proximas.filter(e=>!ids.has(e.id)&&!cancelada(e));let filtroCid='';
   const pendCx=x=>cancelada(x.edicoes)&&+x.cancel_valor>0&&!x.cancel_escolha&&!x.reembolsado_em&&!x.credito_destino&&(['reembolso'].includes(x.edicoes.cancel_modo)||!(x.edicoes.cancel_modo&&x.edicoes.cancel_modo!=='escolha')&&!(x.edicoes.cancel_prazo&&hoje>x.edicoes.cancel_prazo));
-  const ativa=x=>fimEd(x.edicoes)>=hoje&&(!cancelada(x.edicoes)||pendCx(x));
+  const ativa=x=>!x.edicoes.arquivada_em&&fimEd(x.edicoes)>=hoje&&(!cancelada(x.edicoes)||pendCx(x));
   const futuras=mins.filter(ativa).sort((a,b)=>a.edicoes.data<b.edicoes.data?-1:1);
   const passadas=mins.filter(x=>!ativa(x)).sort((a,b)=>a.edicoes.data>b.edicoes.data?-1:1);
   S.listaEds=[...proximas,...mins.map(x=>x.edicoes)];
@@ -2235,7 +2235,7 @@ function mostraAprovada(){const x=S.avisoAprov;if(!x||!x.edicoes)return false;co
 AFTER.inicio=async()=>{if(mostraAprovada())return;if(mostraAvisoMontaDia())return;if(mostraAvisoRestante()===true)return;if(await mostraAvisoVaga())return;mostraAvisoMontagem()};
 
 /* ================= ORGANIZADORA ================= */
-async function listaEdicoes(){const {data,error}=await sb.from('edicoes').select(EDICAO_COLUNAS).eq('organizacao_id',S.org.id).order('data',{ascending:false});if(error)throw error;return data||[]}
+async function listaEdicoes(){const {data,error}=await sb.from('edicoes').select(EDICAO_COLUNAS).eq('organizacao_id',S.org.id).is('arquivada_em',null).order('data',{ascending:false});if(error)throw error;return data||[]}
 TELAS['org-edicoes']=async()=>{const todas=await listaEdicoes();S.edicoes=todas;const ed=todas.filter(e=>e.publicada_em||cancelada(e));const rascunhos=todas.filter(e=>!e.publicada_em&&!cancelada(e));await carregaColabsOrg(todas.map(x=>x.id));await contaComprovantes();const financeiro=await acessoFinanceiro();
   const edsC=ed.filter(cancelada);let reemb=[];if(financeiro&&edsC.length){const {data:rp}=await sb.from('inscricoes').select('id,edicao_id').in('edicao_id',edsC.map(x=>x.id)).eq('cancel_escolha','reembolso').is('reembolsado_em',null);reemb=rp||[]}
   const avisoReemb=reemb.length?`<button class="btn" data-cancelv="${reemb[0].edicao_id}" style="background:#C0392B;color:#fff;border:0;margin-bottom:12px">💸 ${reemb.length} ${reemb.length===1?'reembolso pra fazer':'reembolsos pra fazer'} ›</button>`:'';
@@ -2688,7 +2688,7 @@ TELAS['org-mapas']=async()=>{
     <button class="btn sec" id="mp-del" style="margin-top:10px;color:var(--tomate);border-color:var(--tomate-soft)">Excluir este mapa</button>
     <button class="btn pri" id="mp-salvar" style="margin-top:14px">Salvar mapa</button>`;
   }
-  const {data:eds}=await sb.from('edicoes').select('id,titulo,data,data_fim').eq('mapa_id',m.id).order('data',{ascending:false});S.mapaEds=eds||[];
+  const {data:eds}=await sb.from('edicoes').select('id,titulo,data,data_fim').eq('mapa_id',m.id).is('arquivada_em',null).order('data',{ascending:false});S.mapaEds=eds||[];
   if(S.mapaEds.length&&!S.mapaEds.some(e=>e.id===S.mapaEdSel))S.mapaEdSel=S.mapaEds[0].id;
   let ocup=new Map();if(S.mapaEds.length){const {data:oc}=await sb.from('vagas_ocupadas').select('vaga_id,marca_nome,tamanho').eq('edicao_id',S.mapaEdSel);ocup=new Map((oc||[]).map(x=>[x.vaga_id,x]))}
   S.mapaBloq=new Set();if(S.mapaEds.length){const {data:bq}=await sb.from('edicao_vagas_bloqueadas').select('vaga_id').eq('edicao_id',S.mapaEdSel);S.mapaBloq=new Set((bq||[]).map(x=>x.vaga_id))}
@@ -2967,7 +2967,7 @@ async function listaPDF(sel,comResumo=true){if(!S.listaL){toast('Abra a lista pr
   T.forEach(tabela);doc.save((sel&&sel.length===1&&!comResumo?sel[0].toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-')+'-':'resumo-')+arq+'.pdf');toast('PDF pronto!')}
 
 async function abrirCancelar(e){if(!e?.id)return;
-  const hoje=new Date().toISOString().slice(0,10);const {data:eds}=await sb.from('edicoes').select('id,titulo,data,data_fim,cancelada_em').gte('data',hoje).order('data');
+  const hoje=new Date().toISOString().slice(0,10);const {data:eds}=await sb.from('edicoes').select('id,titulo,data,data_fim,cancelada_em').is('arquivada_em',null).gte('data',hoje).order('data');
   const ops=(eds||[]).filter(x=>x.id!==e.id&&!x.cancelada_em);
   const {count}=await sb.from('inscricoes').select('id',{count:'exact',head:true}).eq('edicao_id',e.id).in('status',['recebida','confirmada']);
   const f=document.createElement('div');f.className='aviso-fundo';
@@ -4093,18 +4093,18 @@ function lerAlvo(){const q=new URLSearchParams(location.search),f=q.get('f'),e=q
 const limpaAlvo=()=>guardaAlvo(null);
 async function abrirAlvoEd(){const id=S.alvo?.e;if(!id){go('feira-pub');return}
   if(!S.marca){toast('Antes, cadastre sua marca. Depois o app volta pro evento.');go('marca');return}
-  const {data:ed}=await sb.from('edicoes').select(`${EDICAO_COLUNAS},organizacoes(${ORGCOLS}),edicao_colabs(status,organizacoes(${ORGCOLS}))`).eq('id',id).not('publicada_em','is',null).maybeSingle();limpaAlvo();
+  const {data:ed}=await sb.from('edicoes').select(`${EDICAO_COLUNAS},organizacoes(${ORGCOLS}),edicao_colabs(status,organizacoes(${ORGCOLS}))`).eq('id',id).not('publicada_em','is',null).is('arquivada_em',null).maybeSingle();limpaAlvo();
   if(!ed){toast('Essa edição não está mais disponível');go('inicio');return}S.edicao=ed;go('edicao')}
 const situacaoEd=e=>cancelada(e)?['Cancelada','n']:abertaJa(e)?['Inscrições abertas','ok']:agendada(e)?['Abre '+quandoAbre(e),'']:['Em breve','n'];
 TELAS['feira-pub']=async()=>{const a=S.alvo||{};let o=null;
-  if(a.e){const {data:ed}=await sb.from('edicoes').select(`id,organizacoes(${ORGCOLS},instagram,descricao)`).eq('id',a.e).not('publicada_em','is',null).maybeSingle();o=ed?.organizacoes||null}
+  if(a.e){const {data:ed}=await sb.from('edicoes').select(`id,organizacoes(${ORGCOLS},instagram,descricao)`).eq('id',a.e).not('publicada_em','is',null).is('arquivada_em',null).maybeSingle();o=ed?.organizacoes||null}
   if(!o&&a.f){const {data}=await sb.from('organizacoes').select(`${ORGCOLS},instagram,descricao`).eq('slug',a.f).maybeSingle();o=data}
   const sair=`<button class="btn sec" data-pubsair style="margin-top:14px">${S.sessao?'Ver todas os eventos':'Entrar no app'}</button>`;
   if(!o){S.pubOrg=null;return `<h1>Evento não encontrada</h1><p class="sub">O link pode estar errado, ou o evento ainda não está no ar.</p>${sair}`}
   S.pubOrg=o;temaDaTela();const hoje=new Date().toISOString().slice(0,10);
-  const {data:l}=await sb.from('edicoes').select(`${EDICAO_CARD},edicao_colabs(status,organizacoes(${ORGCOLS}))`).eq('organizacao_id',o.id).not('publicada_em','is',null).or(`data.gte.${hoje},data_fim.gte.${hoje}`).order('data');
+  const {data:l}=await sb.from('edicoes').select(`${EDICAO_CARD},edicao_colabs(status,organizacoes(${ORGCOLS}))`).eq('organizacao_id',o.id).not('publicada_em','is',null).is('arquivada_em',null).or(`data.gte.${hoje},data_fim.gte.${hoje}`).order('data');
   const {data:cl}=await sb.from('edicao_colabs').select('edicao_id').eq('organizacao_id',o.id).eq('status','aceito');let par=[];
-  if(cl?.length){const {data:pe}=await sb.from('edicoes').select(`${EDICAO_CARD},organizacoes(${ORGCOLS}),edicao_colabs(status,organizacoes(${ORGCOLS}))`).in('id',cl.map(x=>x.edicao_id)).not('publicada_em','is',null).or(`data.gte.${hoje},data_fim.gte.${hoje}`);par=pe||[]}
+  if(cl?.length){const {data:pe}=await sb.from('edicoes').select(`${EDICAO_CARD},organizacoes(${ORGCOLS}),edicao_colabs(status,organizacoes(${ORGCOLS}))`).in('id',cl.map(x=>x.edicao_id)).not('publicada_em','is',null).is('arquivada_em',null).or(`data.gte.${hoje},data_fim.gte.${hoje}`);par=pe||[]}
   let eds=[...(l||[]).map(e=>({...e,organizacoes:o})),...par].filter(e=>!cancelada(e)).sort((x,y)=>x.data<y.data?-1:1);if(a.e)eds.sort((x,y)=>(x.id===a.e?-1:y.id===a.e?1:0));
   const ig=o.instagram?String(o.instagram).replace(/^@/,''):'';
   return `<div class="pub-topo">${berg(76,o)}<div style="min-width:0"><h1 style="margin:0">${esc(o.nome)}</h1><p class="sub" style="margin:2px 0 0">${[o.cidade,ig?'@'+ig:''].filter(Boolean).map(esc).join(' · ')}</p></div></div>
