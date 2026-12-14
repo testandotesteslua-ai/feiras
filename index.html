@@ -4016,7 +4016,16 @@ document.addEventListener('change',async ev=>{const t=ev.target;
   if(t.id==='mp-ocultar'){S.modoOcultar=t.checked;S.vagaOrg=null;await renderMantendo();return}
   if(t.dataset.conta){const v=t.value.trim()||null;const r=await sb.from('inscricoes').update({conta_recebimento:v}).eq('id',t.dataset.conta);toast(r.error?erroMsg(r.error):v?'Conta salva: '+v:'Conta apagada');if(!r.error&&v&&!(S.contasUsadas||[]).includes(v))(S.contasUsadas=S.contasUsadas||[]).push(v);return}
   if(t.dataset.pagador){const v=t.value.trim()||null;const r=await sb.from('inscricoes').update({pagador_nome:v}).eq('id',t.dataset.pagador);toast(r.error?erroMsg(r.error):'Salvo');return}
-  if(t.dataset.isento){const r=await sb.from('inscricoes').update(t.checked?{isento:true,pago:true,comprovante_novo:false}:{isento:false}).eq('id',t.dataset.isento);toast(r.error?erroMsg(r.error):t.checked?'Marcado como não paga':'Voltou a pagar normalmente');if(!r.error){const y=window.scrollY;await render();window.scrollTo(0,y)}return}
+  if(t.dataset.isento){
+    const ativo=t.checked;t.disabled=true;
+    try{
+      const {error}=await sb.rpc('cn_definir_isencao',{p_inscricao:t.dataset.isento,p_isento:ativo});
+      if(error)throw error;
+    }catch(e){t.checked=!ativo;toast(erroMsg(e));return}
+    finally{t.disabled=false}
+    toast(ativo?'Isenção aplicada':'Isenção removida');
+    const y=window.scrollY;await render();window.scrollTo(0,y);return
+  }
   if(t.dataset.sinal){const r=await sb.from('inscricoes').update({pago_sinal:t.checked,...(t.checked?{comprovante_novo:false}:{})}).eq('id',t.dataset.sinal);await contaComprovantes();toast(r.error?erroMsg(r.error):t.checked?'Metade registrada. O mapa foi liberado pro expositor.':'Metade desmarcada');if(!r.error){const y=window.scrollY;await render();window.scrollTo(0,y)}return}
   if(t.dataset.pago){const r=await sb.from('inscricoes').update({pago:t.checked,...(t.checked?{comprovante_novo:false}:{})}).eq('id',t.dataset.pago);await contaComprovantes();toast(r.error?erroMsg(r.error):t.checked?'Pagamento registrado. O mapa foi liberado pro expositor.':'Pagamento desmarcado');if(!r.error)render();return}
   if(t.dataset.pst){await sb.from('propostas_espacos').update({status:t.value}).eq('id',t.dataset.pst);toast('Status atualizado');return}

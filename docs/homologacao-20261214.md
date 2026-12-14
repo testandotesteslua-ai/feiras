@@ -1,0 +1,21 @@
+# Cola Nessa · 14/12/2026
+
+## Verificações reproduzíveis
+
+- Node 24 com PGlite e Docker. `node --experimental-transform-types --test scripts/*.test.mjs` passou em 63 testes. Os casos novos cobrem troca e falha de logo, galeria e HMAC comercial válido, divergente, expirado e com ID duplicado.
+- `node scripts/check-financial-isolation-rest.mjs` passou com sete sessões e visitante em PostgreSQL, GoTrue e PostgREST locais. Verifica Pix, comprovantes inclusive pré-inscrição, extratos, delegação e revogação. A isenção exige acesso financeiro, rejeita valor já registrado, aceita repetição e permite desfazer antes de escolher vaga.
+- `node scripts/check-client-security.mjs` passou. Em Chromium local, recorte e troca de logo, três fotos e recarga passaram com os trechos do aplicativo e um serviço de armazenamento simulado.
+
+## Projeto oficial
+
+As migrations 20261214150829 e 20261214151122 estão aplicadas. A primeira foi exercitada duas vezes com reversão. A consulta final encontrou três políticas, uma de cada nome. A auditoria de dependências diretas das políticas em funções públicas não encontrou EXECUTE ausente para authenticated. org_da_pre(uuid) continua restrita. A dona da marca pôde consultar seu arquivo e alterar a URL em transação revertida. O acesso a um caminho de pré-inscrição inexistente foi negado. Não houve novo upload no Storage oficial.
+
+[TESTE · FEIRA PATROCINADA](https://colanessa.pages.dev/?e=5e9dfdb0-de5a-404a-9919-3740af1c8be4) foi publicada para 22/12/2026 com mapa de cinco vagas. A publicação reservou uma edição e cinco participações nos lotes exclusivos de homologação. O valor de referência de R$ 10 segue edições de teste anteriores. Não efetuar checkout. A organização aplica a isenção individual em Pagamento após confirmar a inscrição. Não existe isenção automática de toda a edição.
+
+A inscrição em Artesanato, 2 m, a confirmação e a aplicação, retirada e reaplicação da isenção passaram sob os perfis da marca e organização em transação revertida. A edição ficou aberta com zero inscrições. Não repetimos a feira gratuita.
+
+## Mercado Pago
+
+A função comercial v20 preserva HMAC SHA-256, janela de dez minutos, validação do vendedor de teste e conferência do pagamento na API. A rota webhook recebe notificações sem JWT do Supabase. As ações internas exigem autenticação. A exceção administrativa expirada em 10/12 foi removida. A operação 192931547853 consta uma vez como aprovada com os dois lotes originais de edição e expositor. Nenhuma nova liquidação foi executada.
+
+O 401 ocorre antes da consulta de live_mode no handler. A mensagem de teste pode divergir do ambiente da API. A versão anterior documentava revisão manual dessa operação. Não houve confirmação independente do ambiente na API, da aplicação emissora ou da chave configurada. Os logs consultados de 8, 9 e 14/12 não retornaram o motivo. Para encerrar, conferir no painel da aplicação a URL comercial e a correspondência do segredo com CN_MP_WEBHOOK_TESTE e reenviar a notificação existente com assinatura nova. Conferir o resultado e o log MP comercial webhook. Um HTTP 200 com processado falso não confirma liquidação.

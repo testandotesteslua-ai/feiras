@@ -33,9 +33,9 @@ function addFixtureColumns(){
   // Os campos usados pelas verificações e pelos RPCs usam os tipos relevantes.
   // As demais colunas das projeções recebem valores nulos nesta fixture.
   const columns={
-    edicoes:{chave_pix:'text',cancelada_em:'timestamptz',titulo:'text'},
+    edicoes:{gratuita:'boolean',chave_pix:'text',cancelada_em:'timestamptz',titulo:'text'},
     inscricoes:{
-      status:'text',conta_recebimento:'text',valor_combinado:'numeric',
+      comprovante_novo:'boolean',status:'text',conta_recebimento:'text',valor_combinado:'numeric',
       comprovante_path:'text',comprovante_em:'timestamptz',comprovantes:'jsonb',
       comprovante_valor:'numeric',comprovante_data:'text',pagador_nome:'text',
       cancel_escolha:'text',cancel_pix:'text',cancel_titular:'text',cancel_escolhido_em:'timestamptz',
@@ -135,6 +135,7 @@ for(const migration of [
   sql(read('supabase/migrations/20261209175639_arquivar_edicoes_de_teste.sql').split('comment on column')[0]);
   sql(`alter table inscricoes add constraint inscricoes_status_check check (status in ('recebida','confirmada','encerrada'));`);
   sql(read('supabase/migrations/20261208200151_cancelar_inscricao_individual.sql').split('create function')[0]);
+  sql(read('supabase/migrations/20261214151122_isencao_autorizada.sql'));
   sql(`
     insert into organizacoes values ('${a}','ativa'),('${b}','ativa');
     insert into edicoes(id,organizacao_id,titulo,chave_pix) values
@@ -228,6 +229,16 @@ for(const migration of [
   assert.equal((await rpc('dona-a','cn_salvar_permissoes_equipe',{...parametros,p_financas:false})).status,204);
   assert.deepEqual((await fin('financeiro')).data,[]);
   assert.deepEqual(await comprovantes('financeiro'),[4]);
+  const isentar=(perfil,ativo)=>rpc(perfil,'cn_definir_isencao',{p_inscricao:ia,p_isento:ativo});
+  assert.match((await isentar('dona-a',true)).data.message,/Confira pagamentos/);
+  sql(`update inscricoes set valor_pago=null where id='${ia}'`);
+  for(const perfil of ['expositora-a','equipe','financeiro','dona-b']){
+    assert.equal((await isentar(perfil,true)).status,403);
+  }
+  for(const ativo of [true,true,false]){
+    assert.equal((await isentar('dona-a',ativo)).status,204);
+    assert.deepEqual((await api('dona-a','/inscricoes?select=isento,pago&id=eq.'+ia)).data,[{isento:ativo,pago:ativo}]);
+  }
   console.log('PostgreSQL + GoTrue + PostgREST: isolamento, Pix, extratos, comprovantes, delegação e revogação passaram com sete sessões e visitante.');
 } catch(error){
   for(const name of Object.values(names)){
