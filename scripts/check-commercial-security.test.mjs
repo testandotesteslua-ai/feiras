@@ -54,6 +54,7 @@ test('somente preferência correspondente e sandbox é gravada',async t=>{
     }
     if(route==='/checkout/preferences'){
       assert.equal(body.items[0].unit_price,29.9);
+      for(const destino of Object.values(body.back_urls))assert.equal(destino,site+'/comercial.html?pedido='+pedido);
       assert.equal(body.marketplace_fee,undefined);
       return Response.json({
         collector_id:12345,external_reference:tipo==='referencia divergente'?'outra':body.external_reference,
@@ -93,7 +94,7 @@ test('conciliação por operação consulta apenas a transação indicada e exig
     id:pagamento,collector_id:12345,external_reference:referencia,live_mode:false,currency_id:'BRL',
     payment_type_id:'credit_card',transaction_amount:29.9,status:'approved',date_last_updated:'2026-12-08T14:17:23Z',
   };
-  let atual={...confirmado}, liquidacoes=0;
+  let atual={...confirmado}, liquidacoes=0, estado='pago';
   t.mock.method(globalThis,'fetch',async(input,init)=>{
     const route=new URL(input).pathname;
     if(route.endsWith('/cn_comercial_pedido_para_conciliar')){
@@ -102,6 +103,10 @@ test('conciliação por operação consulta apenas a transação indicada e exig
       return Response.json({criado_em:'2026-12-08T14:17:00Z'});
     }
     if(route==='/users/me')return Response.json({id:12345,nickname:'TESTUSER12345',site_id:'MLB'});
+    if(route==='/v1/payments/search'){
+      assert.equal(new URL(input).searchParams.get('external_reference'),referencia);
+      return Response.json({results:[atual]});
+    }
     if(route==='/v1/payments/'+pagamento){
       assert.equal(init.body,undefined);
       return Response.json(atual);
@@ -114,7 +119,7 @@ test('conciliação por operação consulta apenas a transação indicada e exig
       assert.equal(dados.p_valor,2990);
       assert.equal(dados.p_meio,'cartao');
       liquidacoes++;
-      return Response.json('confirmado');
+      return Response.json(estado);
     }
     assert.fail('Rota inesperada: '+route);
   });
@@ -138,6 +143,37 @@ test('conciliação por operação consulta apenas a transação indicada e exig
   atual=confirmado;
   assert.deepEqual(await (await consultar()).json(),{encontrados:1,processados:1,falhas:0});
   assert.equal(liquidacoes,1);
+  for(const [status,resultado,motivo] of [
+    ['pending','aguardando',/aguardando/],['rejected','aguardando',/recusado/],
+    ['cancelled','aguardando',/cancelado/],['approved','revisao',/revisão/],
+    ['approved','duplicado_ou_desatualizado',/já recebido/],['approved','inesperado',/não confirmada/]
+  ]){
+    atual={...confirmado,status};estado=resultado;
+    const resposta=await (await consultar()).json();
+    assert.equal(resposta.processados,0);
+    assert.match(resposta.motivo,motivo);
+  }
+  estado='ja_pago';
+  const busca=await atender(new Request(edge+'/conciliar',{
+    method:'POST',headers:{Origin:site,Authorization:'Bearer admin-fixture'},body:JSON.stringify({pedido})
+  }));
+  assert.equal((await busca.json()).processados,1);
+  const {createHmac}=await import('node:crypto');
+  const ts=Math.floor(Date.now()/1000);
+  const mac=createHmac('sha256',env.CN_MP_WEBHOOK_TESTE)
+    .update('id:'+pagamento+';request-id:teste;ts:'+ts+';').digest('hex');
+  const notificar=()=>atender(new Request(edge+'/webhook?data.id='+pagamento,{
+    method:'POST',headers:{'x-request-id':'teste','x-signature':'ts='+ts+',v1='+mac},
+    body:JSON.stringify({type:'payment',data:{id:pagamento},live_mode:true})
+  }));
+  estado='pago';
+  assert.deepEqual(await (await notificar()).json(),{processado:true});
+  estado='duplicado_ou_desatualizado';
+  assert.deepEqual(await (await notificar()).json(),{processado:false});
+  const anterior=liquidacoes;
+  atual={...confirmado,live_mode:true};
+  assert.deepEqual(await (await notificar()).json(),{processado:false});
+  assert.equal(liquidacoes,anterior);
 });
 
 test('webhook comercial valida HMAC antes de qualquer consulta externa',async()=>{
@@ -156,4 +192,49 @@ test('webhook comercial valida HMAC antes de qualquer consulta externa',async()=
   assert.equal(await enviar(agora,'','outra-chave'),401);
   assert.equal(await enviar(agora,'&data.id='+id),401);
   assert.equal(await enviar(agora-700),401);
+});
+
+test('retorno repassa só os identificadores, nunca o status da URL',async()=>{
+  const {readFileSync}=await import('node:fs');
+  const html=readFileSync(new URL('../comercial.html',import.meta.url),'utf8');
+  const voltar=Function('location',html.match(/<script>([\s\S]+?)<\/script>/)[1]);
+  let destino;
+  const executar=search=>voltar({origin:site,search,replace:url=>destino=url});
+  executar('?pedido='+pedido+'&payment_id=123&status=approved&redirect=https://example.org');
+  assert.equal(destino,site+'/?comercial=1&pedido='+pedido+'&operacao=123');
+  executar('?external_reference=cn-comercial-teste:'+pedido+'&collection_id=987');
+  assert.equal(destino,site+'/?comercial=1&pedido='+pedido+'&operacao=987');
+  executar('?pedido=invalido&payment_id=123');
+  assert.equal(destino,site+'/?comercial=1');
+});
+
+test('retorno só consulta pedido aberto da organização e confirma pelo saldo recarregado',async()=>{
+  const {readFileSync}=await import('node:fs');
+  const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+  const trecho=html.slice(html.indexOf('const retorno=S.retornoComercial;'),html.indexOf('const {compras_teste,saldos,assinatura,pedidos}'));
+  const executar=Function('S','sb','org','gestao','return (async()=>{'+trecho+';return avisoRetorno})()');
+  let chamadas=0;
+  const sb={
+    functions:{invoke:async(rota,{body})=>{
+      chamadas++;
+      assert.equal(rota,'comercial-mercado-pago-teste/conciliar');
+      assert.deepEqual(body,{pedido,pagamento:'123'});
+      return {data:{processados:1}};
+    }},
+    rpc:async(nome,params)=>{
+      assert.equal(nome,'cn_comercial_gestao');
+      assert.equal(params.p_org,org);
+      return {data:{pedidos:[{id:pedido,estado:'pago'}],saldos:[{livre:1}]}};
+    }
+  };
+  const gestao={data:{compras_teste:true,pedidos:[{id:pedido,estado:'aberto'}]}};
+  const retornoComercial={org,pedido,pagamento:'123'};
+  await executar({admin:false,retornoComercial},sb,org,gestao);
+  await executar({admin:true,retornoComercial:{...retornoComercial,pedido:'outro'}},sb,org,gestao);
+  assert.equal(chamadas,0);
+  const S={admin:true,retornoComercial};
+  assert.match(await executar(S,sb,org,gestao),/Pagamento confirmado/);
+  assert.equal(gestao.data.saldos[0].livre,1);
+  await executar(S,sb,org,gestao);
+  assert.equal(chamadas,1);
 });

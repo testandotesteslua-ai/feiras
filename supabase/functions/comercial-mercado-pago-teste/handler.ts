@@ -121,7 +121,7 @@ async function checkout(req: Request, origin: string) {
   if (iniciar.url) return responder(200, { url: iniciar.url }, origin);
   if (iniciar.revisao) throw new ErroHttp(409, "Checkout anterior aguarda revisão");
 
-  const retorno = origin + "/comercial.html";
+  const retorno = origin + "/comercial.html?pedido=" + encodeURIComponent(pedido.id);
   const notificar = env("SUPABASE_URL") + "/functions/v1/comercial-mercado-pago-teste/webhook?source_news=webhooks";
   const excluir = meio === "pix"
     ? ["credit_card", "debit_card", "prepaid_card", "ticket", "atm"]
@@ -163,7 +163,9 @@ async function webhook(req: Request, url: URL) {
   if (String(evento.data?.id) !== id) throw new ErroHttp(400, "Referência divergente");
   const vendedor = await validarVendedor();
   const pagamento = await mp("/v1/payments/" + id);
-  return responder(200, { processado: await liquidarVerificado(id, vendedor, pagamento) === null });
+  const motivo = await liquidarVerificado(id, vendedor, pagamento);
+  if (motivo) console.warn("MP comercial webhook", { motivo });
+  return responder(200, { processado: motivo === null });
 }
 
 async function liquidarVerificado(id: string, vendedor: string, pagamento: Record<string, unknown>) {
@@ -198,6 +200,16 @@ async function liquidarVerificado(id: string, vendedor: string, pagamento: Recor
   });
   if (resultado === "desconhecido") return "O pedido não está disponível para conciliação sandbox.";
   if (resultado === "divergente") return "O valor ou o meio de pagamento diverge do pedido.";
+  if (resultado === "revisao") return "Pedido em revisão. Não repita o pagamento.";
+  if (resultado === "duplicado_ou_desatualizado") return "Evento já recebido ou desatualizado. Confira o estado atual do pedido.";
+  if (resultado === "aguardando") {
+    if (pagamento.status === "rejected") return "Pagamento recusado pelo Mercado Pago.";
+    if (pagamento.status === "cancelled") return "Pagamento cancelado no Mercado Pago.";
+    return "Pagamento aguardando confirmação no Mercado Pago. Não pague novamente.";
+  }
+  if (pagamento.status !== "approved" || !["pago", "ja_pago"].includes(resultado)) {
+    return "Liquidação não confirmada. Atualize os pedidos antes de continuar.";
+  }
   return null;
 }
 
@@ -236,12 +248,15 @@ async function conciliar(req: Request, origin: string) {
   const resultados = await Promise.allSettled(achados.map(async (item: { id: unknown }) => {
     const id = String(item.id);
     const pagamento = await mp("/v1/payments/" + id);
-    if (pagamento.external_reference !== referencia) return false;
-    return await liquidarVerificado(id, vendedor, pagamento) === null;
+    if (pagamento.external_reference !== referencia) return "Referência divergente.";
+    return await liquidarVerificado(id, vendedor, pagamento);
   }));
-  const processados = resultados.filter((r) => r.status === "fulfilled" && r.value).length;
+  const processados = resultados.filter((r) => r.status === "fulfilled" && r.value === null).length;
   const falhas = resultados.filter((r) => r.status === "rejected").length;
-  return responder(200, { encontrados: achados.length, processados, falhas }, origin);
+  const primeiro = resultados[0];
+  const motivo = primeiro?.status === "fulfilled" ? primeiro.value : undefined;
+  return responder(200, { encontrados: achados.length, processados, falhas,
+    ...(!processados && motivo && { motivo }) }, origin);
 }
 
 export async function atender(req: Request) {

@@ -1476,7 +1476,8 @@ async function carregarUsuario(){
   }
   if(qs.get('comercial')==='1'&&S.papel==='organizadora'){
     S.tela='org-planos';
-    qs.delete('comercial');
+    S.retornoComercial={org:S.org?.id,pedido:qs.get('pedido'),pagamento:qs.get('operacao')};
+    for(const k of ['comercial','pedido','operacao'])qs.delete(k);
     history.replaceState(null,'',location.pathname+(qs.size?'?'+qs:'')+location.hash);
   }
   render();
@@ -2036,11 +2037,35 @@ TELAS['org-planos']=async()=>{
     sb.rpc('cn_comercial_catalogo'),sb.rpc('cn_comercial_gestao',{p_org:org})
   ]);
   if(catalogo.error||gestao.error)throw catalogo.error||gestao.error;
+  const retorno=S.retornoComercial;
+  let avisoRetorno='';
+  if(retorno?.org===org){
+    S.retornoComercial=null;
+    const pedido=gestao.data.pedidos?.find(p=>p.id===retorno.pedido);
+    if(pedido?.estado==='aberto'&&S.admin&&gestao.data.compras_teste){
+      const pagamento=/^\d{1,24}$/.test(retorno.pagamento)?retorno.pagamento:undefined;
+      try{
+        const {data,error}=await sb.functions.invoke('comercial-mercado-pago-teste/conciliar',{
+          body:{pedido:pedido.id,pagamento}
+        });
+        if(error||data.falhas)throw new Error();
+        avisoRetorno=data.motivo||'Aguardando confirmação. Não pague novamente.';
+        const novo=await sb.rpc('cn_comercial_gestao',{p_org:org});
+        if(novo.error)throw novo.error;
+        gestao.data=novo.data;
+      }catch{avisoRetorno='Não foi possível verificar agora. Atualize os pedidos antes de tentar pagar novamente.'}
+    }
+    const atual=gestao.data.pedidos?.find(p=>p.id===retorno.pedido);
+    if(atual?.estado==='pago')avisoRetorno='Pagamento confirmado. Os saldos estão atualizados.';
+    if(atual?.estado==='revisao')avisoRetorno='Pagamento em revisão. Não pague novamente.';
+    if(!avisoRetorno)avisoRetorno='Confira o estado do pedido abaixo antes de iniciar outra compra.';
+  }
   const {compras_teste,saldos,assinatura,pedidos}=gestao.data;
   const ofertas=catalogo.data?.ofertas||[];
   const nomeTipo={edicao:'Edições',expositor:'Expositores'};
   const estados={aberto:'Aguardando confirmação',pago:'Pago',revisao:'Em revisão'};
   return topo+`<p class="sub">Ambiente de teste · ${esc(S.org.nome)}</p>
+    ${avisoRetorno?`<p role="status">${esc(avisoRetorno)}</p>`:''}
     <section class="painel"><h2>Créditos disponíveis</h2>
       ${(saldos||[]).map(s=>`<div class="kv"><span>${esc(nomeTipo[s.tipo]||s.tipo)}</span><b>${esc(s.livre)}</b></div>`).join('')||'<p class="sub">Sem créditos disponíveis.</p>'}
       ${assinatura?.plano?`<p>Plano atual: ${esc(ofertas.find(o=>o.codigo===assinatura.plano)?.nome||assinatura.plano)}</p>`:''}
@@ -2055,7 +2080,7 @@ TELAS['org-planos']=async()=>{
       ${compras_teste&&o.modalidade!=='experimental'?`<button class="btn sec" data-cn-comprar="${esc(o.codigo)}" data-cn-valor="${esc(o.lancamento_centavos)}" data-cn-org="${esc(org)}">Abrir checkout de teste</button>`:''}
     </section>`).join('')}
     <section class="painel"><h2>Histórico de pedidos</h2>
-      ${S.admin&&compras_teste?`<label for="cn-comercial-operacao">Número da operação sandbox</label>
+      ${S.admin&&compras_teste?`<label for="cn-comercial-operacao">Número da operação (opcional)</label>
       <input id="cn-comercial-operacao" inputmode="numeric" maxlength="24" autocomplete="off">
       <p id="cn-comercial-conciliacao-status" class="sub" role="status"></p>`:''}
       ${(pedidos||[]).map(p=>`<div class="kv"><span>${esc(p.nome)} · ${esc(estados[p.estado]||p.estado)}
@@ -2101,7 +2126,11 @@ function agendaConsultaMP(ins){
       const r=await mercadoPagoTeste('inscricao-consultar',{inscricao:ins.id,pagamento:retorno.pagamento});
       if(r.aprovado||['recusado','cancelado','revisao'].includes(r.situacao))S.mpRetorno=null;
       if(S.tela==='edicao'&&S.ins?.id===ins.id)await renderMantendo();
-    }catch{agendaConsultaMP(ins)}
+    }catch{
+      if(S.mpRetorno!==retorno)return;
+      if(retorno.tentativas>0)agendaConsultaMP(ins);
+      else if(S.tela==='edicao'&&S.ins?.id===ins.id)await renderMantendo();
+    }
   },1200*(5-retorno.tentativas));
 }
 
@@ -2111,11 +2140,15 @@ async function painelMPInscricao(ins){
     if(!r.disponivel)return '';
     agendaConsultaMP(ins);
     const aguardando=S.mpRetorno?.edicao===ins.edicao_id&&S.mpRetorno.tentativas>0;
-    const consultar=aguardando||r.situacao==='pendente'||r.situacao==='revisao';
+    const semConfirmacao=S.mpRetorno?.edicao===ins.edicao_id&&!aguardando;
+    const consultar=aguardando||semConfirmacao||r.situacao==='pendente'||r.situacao==='revisao';
     return '<section class="painel"><b>Mercado Pago · teste</b><p class="sub">Total a pagar '+esc(mpReais(r.total_centavos))+'</p>'
       +'<button class="btn sec" data-mp-fluxo="'+(consultar?'inscricao-consultar':'inscricao-checkout')+'" data-id="'+esc(ins.id)+'">'+(consultar?'Consultar pagamento':'Abrir checkout de teste')+'</button>'
-      +'<p id="mp-inscricao-resultado" role="status">'+esc(mpSituacao[r.situacao]||(aguardando?'Consultando o Mercado Pago…':''))+'</p></section>';
-  }catch{return ''}
+      +'<p id="mp-inscricao-resultado" role="status">'+esc(mpSituacao[r.situacao]||(aguardando?'Consultando o Mercado Pago…':semConfirmacao?'Confirmação pendente. Consulte novamente antes de pagar.':''))+'</p></section>';
+  }catch{
+    return S.mpRetorno?.edicao===ins.edicao_id
+      ?'<p role="status">Não foi possível consultar o Mercado Pago. Atualize a página antes de repetir o pagamento.</p>':'';
+  }
 }
 
 const podeGerenciarEquipe=()=>S.papel==='organizadora'&&S.org?.papel==='dona';
@@ -3415,8 +3448,8 @@ document.addEventListener('click',async ev=>{
   if(d.cnConciliar){
     if(!S.admin||S.tela!=='org-planos'||S.org?.id!==d.cnOrg)return;
     const status=$('#cn-comercial-conciliacao-status');
-    const pagamento=$('#cn-comercial-operacao').value.trim();
-    if(!/^\d{1,24}$/.test(pagamento)){status.textContent='Informe o número da operação do Mercado Pago.';return}
+    const pagamento=$('#cn-comercial-operacao').value.trim()||undefined;
+    if(pagamento&&!/^\d{1,24}$/.test(pagamento)){status.textContent='Informe o número da operação do Mercado Pago.';return}
     const botoes=document.querySelectorAll('[data-cn-conciliar]');
     botoes.forEach(botao=>botao.disabled=true);
     status.textContent='Consultando o pagamento no Mercado Pago…';
@@ -3428,7 +3461,7 @@ document.addEventListener('click',async ev=>{
         const detalhe=await error.context?.json?.().catch(()=>null);
         throw new Error(detalhe?.erro||'Não foi possível consultar o pagamento de teste.');
       }
-      if(!data.encontrados){status.textContent='Essa operação não corresponde ao pedido selecionado.';return}
+      if(!data.encontrados){status.textContent=pagamento?'Essa operação não corresponde ao pedido selecionado.':'Ainda não há operação para este pedido. Confira novamente mais tarde.';return}
       if(!data.processados){status.textContent=data.motivo||'A operação foi encontrada, mas não atendeu às regras de conciliação sandbox.';return}
       if(S.tela==='org-planos'&&S.org?.id===d.cnOrg){
         await renderMantendo();

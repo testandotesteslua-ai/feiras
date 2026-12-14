@@ -4,7 +4,18 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="refresh" content="0; url=/?comercial=1">
+  <script>
+    const params=new URLSearchParams(location.search);
+    const destino=new URL('/?comercial=1',location.origin);
+    const referencia=params.get('external_reference')||'';
+    const pedido=params.get('pedido')||referencia.match(/^cn-comercial-teste:(.+)$/)?.[1]||'';
+    const pagamento=params.get('payment_id')||params.get('collection_id')||'';
+    if(/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(pedido)){
+      destino.searchParams.set('pedido',pedido);
+      if(/^\d{1,24}$/.test(pagamento))destino.searchParams.set('operacao',pagamento);
+    }
+    location.replace(destino.href);
+  </script>
   <title>Retorno ao Cola Nessa</title>
 </head>
 <body>
