@@ -1448,7 +1448,7 @@ function ouveComprovantes(){if(S.canalComp)return;S.canalComp=sb.channel('org-co
 async function carregarUsuario(){
   if(LINK.recuperar&&S.sessao){LINK.recuperar=false;S.tela='novasenha';try{history.replaceState(null,'',location.pathname)}catch{}return render()}
   if(S.alvo===undefined)S.alvo=lerAlvo();
-  if(!S.sessao){S.papel='expositor';S.marca=null;S.tela=S.alvo?'feira-pub':location.hash==='#proposta'?'proposta':'auth';return render()}
+  if(!S.sessao){S.logoMarcaId=null;S.logo=null;S.fotos=[];S.papel='expositor';S.marca=null;S.tela=S.alvo?'feira-pub':location.hash==='#proposta'?'proposta':'auth';return render()}
   const uid=S.sessao.user.id;
   const [p,m,og,vp]=await Promise.all([sb.from('perfis').select('eh_admin,expositor_ativo').eq('id',uid).maybeSingle(),sb.from('marcas').select('*').eq('dono',uid).maybeSingle(),sb.rpc('minhas_organizacoes'),sb.rpc('vapid_publica')]);
   S.admin=!!p.data?.eh_admin;S.expositorAtivo=p.data?.expositor_ativo!==false;S.marca=m.data;S.orgs=og.data||[];S.pushOk=!!vp.data;S.pushRegistered=false;
@@ -1937,7 +1937,7 @@ TELAS.edicao=async()=>{
   return await inicioBase();
 };
 
-TELAS.marca=()=>{const m=S.marca||{};S.fotos=[...(m.fotos||[])];if(S.logoMarcaId!==(m.id||'nova')){S.logo=m.logo_url||null;S.logoMarcaId=m.id||'nova'}return `<h1>${m.id?'Minha marca':'Cadastre sua marca'}</h1><p class="sub">Preenche uma vez e fica salvo pras próximas edições.</p><div class="painel">
+TELAS.marca=()=>{const m=S.marca||{};if(m.id||S.logoMarcaId!=='nova'){S.fotos=[...(m.fotos||[])];S.logo=m.logo_url||null;S.logoMarcaId=m.id||'nova'}return `<h1>${m.id?'Minha marca':'Cadastre sua marca'}</h1><p class="sub">Preenche uma vez e fica salvo pras próximas edições.</p><div class="painel">
 <label style="margin-top:0">Logo da marca</label><p class="sub" style="margin:0;font-size:13px">Ou uma foto que represente a marca. Aparece pra organização e na divulgação.</p>
 <div class="logo-up"><span id="logo-prev">${S.logo?`<img class="logo" src="${esc(S.logo)}" alt="Logo" width="84" height="84" style="width:84px;height:84px">`:`<span class="logo-vazio">${berg(40,null)}</span>`}</span><div style="flex:1;display:flex;flex-direction:column;gap:8px"><label class="btn sec" for="m-logo" style="font-weight:700;font-size:15px">${S.logo?'Trocar imagem da logo':'Escolher imagem da galeria'}</label>${S.logo?'<button class="btn sec" id="logo-ajustar" style="min-height:44px;font-size:15px;font-weight:700">Ajustar posição</button>':''}</div><input id="m-logo" type="file" accept="image/png,image/jpeg,image/webp,image/heic,image/heif" hidden></div>
 <label for="m-nome">Nome da marca</label><input id="m-nome" value="${esc(m.nome)}">
@@ -1950,6 +1950,23 @@ TELAS.marca=()=>{const m=S.marca||{};S.fotos=[...(m.fotos||[])];if(S.logoMarcaId
 <label class="btn sec" id="m-file-lb" for="m-file" style="margin-top:10px;font-weight:600">Adicionar fotos</label><input id="m-file" type="file" accept="image/*" multiple hidden>
 <label class="check" style="margin-top:12px;align-items:flex-start"><input type="checkbox" id="m-expondo" ${m.id?'checked':''} style="width:20px;min-height:20px;margin-top:2px"><span>Incluí pelo menos uma foto minha expondo</span></label>
 <p class="erro" id="m-err"></p></div><button class="btn pri" id="m-ok">Salvar marca</button>`};
+let imagensOcupadas=false;
+async function salvarImagemMarca(marca,alteracao){
+  if(S.marca!==marca)throw new Error('Abra novamente o cadastro da marca.');
+  if(marca){
+    const {data,error}=await sb.from('marcas').update(alteracao).eq('id',marca.id)
+      .select(Object.keys(alteracao).join(',')).single();
+    if(error)throw error;
+    for(const campo of Object.keys(alteracao)){
+      if(JSON.stringify(data[campo])!==JSON.stringify(alteracao[campo]))
+        throw new Error('Não foi possível confirmar a imagem salva.');
+    }
+    Object.assign(marca,data);
+    if(S.marca!==marca)return;
+  }
+  if(alteracao.logo_url)S.logo=alteracao.logo_url;
+  if(alteracao.fotos)S.fotos=[...alteracao.fotos];
+}
 function desenhaFotos(){const el=$('#fotos');if(!el)return;const lb=$('#m-file-lb');if(lb){const n=S.fotos.length;lb.textContent=n>=6?'Limite de 6 fotos atingido':`Adicionar fotos (${n} de 6)`;lb.style.opacity=n>=6?'.5':'';lb.style.pointerEvents=n>=6?'none':''}el.innerHTML=S.fotos.map((u,i)=>`<div class="ft"><img src="${esc(u)}" alt="Foto ${i+1} do trabalho"><button class="x" data-rmfoto="${i}" aria-label="Remover foto ${i+1}">✕</button></div>`).join('')||'<p class="sub" style="grid-column:1/-1;margin:0">Nenhuma foto ainda.</p>'}
 AFTER.marca=desenhaFotos;
 
@@ -3257,16 +3274,18 @@ function abrirRecorte(src){
   zoom.addEventListener('input',()=>{st.z=+zoom.value;aplica()});
   function fecha(){fundo.remove();if(/^blob:/.test(src))URL.revokeObjectURL(src)}
   fundo.querySelector('#rc-cancela').onclick=fecha;
-  fundo.querySelector('#rc-ok').onclick=async ev=>{const bt=ev.currentTarget;bt.disabled=true;
+  fundo.querySelector('#rc-ok').onclick=async ev=>{if(imagensOcupadas)return toast('Aguarde o salvamento.');
+    imagensOcupadas=true;const marca=S.marca;
+    const bt=ev.currentTarget;bt.disabled=true;
     try{const O=600,k=O/D,W=st.w*st.b*st.z,H=st.h*st.b*st.z;const cv=document.createElement('canvas');cv.width=O;cv.height=O;const cx=cv.getContext('2d');
       cx.fillStyle='#fff';cx.fillRect(0,0,O,O);cx.drawImage(img,((D-W)/2+st.x)*k,((D-H)/2+st.y)*k,W*k,H*k);
       const blob=await new Promise(r=>cv.toBlob(r,'image/png'));if(!blob)throw new Error('sem imagem');
       toast('Enviando logo…');const path=`${S.sessao.user.id}/logo-${Date.now()}.png`;const r=await sb.storage.from('fotos-marcas').upload(path,blob,{contentType:'image/png'});
-      if(r.error)throw r.error;S.logo=sb.storage.from('fotos-marcas').getPublicUrl(path).data.publicUrl;fecha();
+      if(r.error)throw r.error;await salvarImagemMarca(marca,{logo_url:sb.storage.from('fotos-marcas').getPublicUrl(path).data.publicUrl});fecha();
       const pv=document.getElementById('logo-prev');if(pv)pv.innerHTML=`<img class="logo" src="${esc(S.logo)}" alt="Logo" width="84" height="84" style="width:84px;height:84px">`;
       const lb=document.querySelector('label[for="m-logo"]');if(lb){lb.textContent='Trocar imagem da logo';if(!document.getElementById('logo-ajustar'))lb.insertAdjacentHTML('afterend','<button class="btn sec" id="logo-ajustar" style="min-height:44px;font-size:15px;font-weight:700">Ajustar posição</button>')}
-      toast('Logo ajustada. Lembre de salvar a marca.')}
-    catch(e){bt.disabled=false;toast(/tainted|insecure|cross/i.test(String(e))?'Não consegui ajustar essa imagem. Escolha a imagem de novo pela galeria.':erroMsg(e))}};
+      toast(marca?'Logo salva.':'Logo ajustada. Lembre de salvar a marca.')}
+    catch(e){bt.disabled=false;toast(/tainted|insecure|cross/i.test(String(e))?'Não consegui ajustar essa imagem. Escolha a imagem de novo pela galeria.':erroMsg(e))}finally{imagensOcupadas=false}};
 }
 
 /* excluir edição com aviso aos afetados */
@@ -3582,7 +3601,16 @@ document.addEventListener('click',async ev=>{
   if(d.tam){S.tamEscolhido=d.tam;document.querySelectorAll('[data-tam]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.tam===d.tam));return}
   if(b.id==='inscrever'&&S.edicao?.externa&&S.gazebo==null&&!semMetragem(S.marca?.segmento)){toast('Responda se vai trazer gazebo');document.querySelector('[data-gazebo]')?.scrollIntoView({block:'center',behavior:'smooth'});return}
   if(b.id==='inscrever'){abrirCuradoria({p_edicao:S.edicao.id,p_tamanho:S.tamEscolhido,p_produtos:$('#ins-prod')?.value||null,p_estrutura:$('#ins-estr')?.value||null,p_dia:document.querySelector('input[name=ins-dia]:checked')?.value||null},!!$('#ins-monta')?.checked);return}
-  if(d.rmfoto){S.fotos.splice(+d.rmfoto,1);desenhaFotos();return}
+  if((d.rmfoto||b.id==='m-ok')&&imagensOcupadas)return toast('Aguarde o salvamento.');
+  if(d.rmfoto){
+    imagensOcupadas=true;
+    try{
+      const fotos=S.fotos.filter((_,i)=>i!==+d.rmfoto);
+      if(S.marca&&fotos.length<3)return toast('Adicione outra foto antes de remover esta. Mantenha pelo menos 3.');
+      await salvarImagemMarca(S.marca,{fotos});desenhaFotos();
+    }catch(e){toast(erroMsg(e))}finally{imagensOcupadas=false}
+    return
+  }
   if(b.id==='m-ok'){const nome=$('#m-nome').value.trim(),err=$('#m-err');err.textContent='';
     const falha=(msg,sel)=>{err.textContent=msg;toast(msg);const el=sel&&$(sel);if(el){el.scrollIntoView({behavior:'smooth',block:'center'});if(el.focus)setTimeout(()=>el.focus(),300)}};
     if(!nome)return falha('Informe o nome da marca.','#m-nome');if(!S.logo)return falha('Adicione a logo da marca.','.logo-box,#m-logo');
@@ -3593,7 +3621,7 @@ document.addEventListener('click',async ev=>{
     if(!$('#m-expondo')?.checked)return falha('Marque a caixinha confirmando que incluiu uma foto sua expondo.','#m-expondo');
     b.disabled=true;
     const reg={nome,logo_url:S.logo,cidade:$('#m-cidade').value.trim(),segmento_outro:$('#m-seg').value==='outro'?$('#m-outro').value.trim():null,segmento:$('#m-seg').value,instagram:$('#m-insta').value.trim(),whatsapp:$('#m-zap').value.trim(),descricao:$('#m-desc').value.trim(),fotos:S.fotos};
-    const r=S.marca?await sb.from('marcas').update(reg).eq('id',S.marca.id).select().single():await sb.from('marcas').insert({...reg,dono:S.sessao.user.id}).select().single();b.disabled=false;
+    imagensOcupadas=true;let r;try{r=S.marca?await sb.from('marcas').update(reg).eq('id',S.marca.id).select().single():await sb.from('marcas').insert({...reg,dono:S.sessao.user.id}).select().single()}finally{imagensOcupadas=false;b.disabled=false}
     if(r.error){err.textContent=erroMsg(r.error);toast(erroMsg(r.error));return}const nova=!S.marca;S.marca=r.data;toast('Marca salva');if(S.alvo?.e){await abrirAlvoEd();return}go(nova&&pushEstado()!=='ligado'?'avisos':'inicio');return}
   if(d.escolher&&S.minhaArea){toast(`Seu lugar é na área ${S.minhaArea.nome}`);return}
   if(d.escolher&&S.edicao&&vagaFechada(S.edicao)){toast('O prazo pra escolher a vaga acabou. Fale com a organização.');return}
@@ -4009,12 +4037,21 @@ document.addEventListener('change',async ev=>{const t=ev.target;
   if(t.id==='m-file'){let files=[...t.files];t.value='';if(!files.length)return;
     const vagas=6-S.fotos.length;if(vagas<=0){toast('Já tem 6 fotos. Remova uma pra adicionar outra.');return}
     if(files.length>vagas){toast(`Dá pra adicionar só mais ${vagas} ${vagas===1?'foto':'fotos'}. Enviando as primeiras.`);files=files.slice(0,vagas)}
+    if(imagensOcupadas)return toast('Aguarde o salvamento.');
+    const marca=S.marca,fotos=[...S.fotos];
+    imagensOcupadas=true;
+    try{
     toast('Enviando fotos…');
     for(const f of files){if(!/^image\//.test(f.type)){toast(`${f.name} não é uma imagem`);continue}
       const blob=await reduzFoto(f);if(blob.size>5*1024*1024){toast(`${f.name} é grande demais`);continue}
       const path=`${S.sessao.user.id}/${Date.now()}-${Math.random().toString(36).slice(2,7)}.jpg`;const r=await sb.storage.from('fotos-marcas').upload(path,blob,{contentType:blob.type||'image/jpeg'});
-      if(r.error){toast(erroMsg(r.error));continue}S.fotos.push(sb.storage.from('fotos-marcas').getPublicUrl(path).data.publicUrl);desenhaFotos()}
-    toast('Fotos adicionadas. Lembre de salvar a marca.');return}
+      if(r.error){toast(erroMsg(r.error));continue}fotos.push(sb.storage.from('fotos-marcas').getPublicUrl(path).data.publicUrl)}
+    if(fotos.length>S.fotos.length){
+      await salvarImagemMarca(marca,{fotos});desenhaFotos();
+      toast(marca?'Galeria salva.':'Fotos adicionadas. Lembre de salvar a marca.');
+    }
+    }catch(e){toast(erroMsg(e))}finally{imagensOcupadas=false}
+    return}
   if(t.id==='comp-file'){const f=t.files[0];if(!f)return;if(f.size>10*1024*1024){toast('O arquivo passa de 10 MB');return}toast('Enviando comprovante…');
     const path=`${S.sessao.user.id}/${S.ins.id}/${Date.now()}-${f.name.replace(/[^\w.]/g,'_')}`;const r=await sb.storage.from('comprovantes').upload(path,f);
     if(r.error){toast(erroMsg(r.error));return}const r2=await sb.rpc('enviar_comprovante',{p_inscricao:S.ins.id,p_path:path});

@@ -63,25 +63,39 @@ async function validarVendedor() {
   return esperado;
 }
 
-export async function assinaturaValida(req: Request, id: string, segredo: string) {
-  const header = req.headers.get("x-signature") ?? "";
+function segredoWebhook() {
+  const segredo = Deno.env.get("CN_MP_WEBHOOK_TESTE")?.trim();
+  if (!segredo || /^[*•●·.]+$/u.test(segredo)) {
+    console.warn("MP comercial webhook", { motivo: "segredo_indisponivel" });
+    throw new ErroHttp(503, "Homologação comercial indisponível");
+  }
+  return segredo;
+}
+
+async function erroAssinatura(req: Request, url: URL, id: string) {
+  if (url.searchParams.getAll("data.id").length !== 1 || !MP_ID.test(id)) return "data_id_invalido";
   const requestId = req.headers.get("x-request-id") ?? "";
-  const partes = new Map(header.split(",").map((parte) => {
-    const [k, v] = parte.trim().split("=");
-    return [k, v] as const;
-  }));
-  const ts = partes.get("ts") ?? "";
-  const assinatura = partes.get("v1") ?? "";
-  if (!/^\d{10}(?:\d{3})?$/.test(ts) || !/^[a-z0-9-]{1,100}$/i.test(requestId) ||
-      !/^[0-9a-f]{64}$/i.test(assinatura)) return false;
+  if (!requestId) return "request_id_ausente";
+  if (!/^[a-z0-9_-]{1,128}$/i.test(requestId)) return "request_id_invalido";
+  const header = req.headers.get("x-signature") ?? "";
+  if (!header) return "assinatura_ausente";
+  if (header.length > 512) return "assinatura_formato";
+  const partes = header.split(",").map((parte) => parte.trim());
+  const timestamps = partes.filter((parte) => parte.startsWith("ts="));
+  const assinaturas = partes.filter((parte) => parte.startsWith("v1="));
+  const ts = timestamps[0]?.slice(3) ?? "";
+  const assinatura = assinaturas[0]?.slice(3) ?? "";
+  if (timestamps.length !== 1 || assinaturas.length !== 1 ||
+      !/^\d{10}(?:\d{3})?$/.test(ts) || !/^[0-9a-f]{64}$/i.test(assinatura)) return "assinatura_formato";
   const instante = Number(ts) * (ts.length === 10 ? 1000 : 1);
-  if (Math.abs(Date.now() - instante) > 10 * 60 * 1000) return false;
+  if (Math.abs(Date.now() - instante) > 10 * 60 * 1000) return "timestamp_fora_da_janela";
   const encoder = new TextEncoder();
-  const chave = await crypto.subtle.importKey("raw", encoder.encode(segredo),
+  const chave = await crypto.subtle.importKey("raw", encoder.encode(segredoWebhook()),
     { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
   const bytes = Uint8Array.from(assinatura.match(/../g) ?? [], (hex) => parseInt(hex, 16));
-  return await crypto.subtle.verify("HMAC", chave, bytes,
-    encoder.encode("id:" + id + ";request-id:" + requestId + ";ts:" + ts + ";"));
+  const valido = await crypto.subtle.verify("HMAC", chave, bytes,
+    encoder.encode(`id:${id};request-id:${requestId};ts:${ts};`));
+  return valido ? null : "hmac_divergente";
 }
 
 async function checkout(req: Request, origin: string) {
@@ -94,7 +108,7 @@ async function checkout(req: Request, origin: string) {
       || !["pix", "cartao"].includes(meio) || !Number.isSafeInteger(valorEsperado) || valorEsperado <= 0) throw new ErroHttp(400, "Pedido inválido");
   env("CN_MP_TOKEN_TESTE");
   env("CN_MP_VENDEDOR_TESTE");
-  env("CN_MP_WEBHOOK_TESTE");
+  segredoWebhook();
   const pedido = await rpc("cn_comercial_novo_pedido", {
     p_org: organizacao, p_codigo: codigo, p_meio: meio, p_requisicao: requisicao,
     p_valor_esperado: valorEsperado, p_edicoes: edicoes ?? null, p_capacidade: capacidade ?? null,
@@ -139,7 +153,9 @@ async function checkout(req: Request, origin: string) {
 
 async function webhook(req: Request, url: URL) {
   const id = url.searchParams.get("data.id") ?? "";
-  if (!MP_ID.test(id) || !await assinaturaValida(req, id, env("CN_MP_WEBHOOK_TESTE"))) {
+  const erro = await erroAssinatura(req, url, id);
+  if (erro) {
+    console.warn("MP comercial webhook", { motivo: erro });
     throw new ErroHttp(401, "Notificação inválida");
   }
   const evento = await req.json();

@@ -139,3 +139,21 @@ test('conciliação por operação consulta apenas a transação indicada e exig
   assert.deepEqual(await (await consultar()).json(),{encontrados:1,processados:1,falhas:0});
   assert.equal(liquidacoes,1);
 });
+
+test('webhook comercial valida HMAC antes de qualquer consulta externa',async()=>{
+  const {createHmac}=await import('node:crypto');
+  const id='192931547853', requestId='fixture_001';
+  async function enviar(ts,extra='',secret=env.CN_MP_WEBHOOK_TESTE){
+    const mac=createHmac('sha256',secret).update('id:'+id+';request-id:'+requestId+';ts:'+ts+';').digest('hex');
+    const resposta=await atender(new Request(edge+'/webhook?data.id='+id+extra,{
+      method:'POST',headers:{'x-request-id':requestId,'x-signature':'ts='+ts+',v1='+mac},
+      body:JSON.stringify({type:'other',live_mode:true})
+    }));
+    return resposta.status;
+  }
+  const agora=Math.floor(Date.now()/1000);
+  assert.equal(await enviar(agora),200);
+  assert.equal(await enviar(agora,'','outra-chave'),401);
+  assert.equal(await enviar(agora,'&data.id='+id),401);
+  assert.equal(await enviar(agora-700),401);
+});

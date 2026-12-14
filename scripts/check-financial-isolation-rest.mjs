@@ -130,6 +130,11 @@ for(const migration of [
   sql(read('supabase/migrations/20261208112257_seguranca_permissoes_montagem_e_financas.sql'));
   sql(preparar);
   sql(restringir);
+  // Projeções adicionadas após a migração financeira.
+  sql(read('supabase/migrations/20261208112408_integrar_creditos_edicoes_inscricoes.sql').split('to anon, authenticated;')[0]+'to anon, authenticated;');
+  sql(read('supabase/migrations/20261209175639_arquivar_edicoes_de_teste.sql').split('comment on column')[0]);
+  sql(`alter table inscricoes add constraint inscricoes_status_check check (status in ('recebida','confirmada','encerrada'));`);
+  sql(read('supabase/migrations/20261208200151_cancelar_inscricao_individual.sql').split('create function')[0]);
   sql(`
     insert into organizacoes values ('${a}','ativa'),('${b}','ativa');
     insert into edicoes(id,organizacao_id,titulo,chave_pix) values
