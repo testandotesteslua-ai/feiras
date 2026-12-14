@@ -415,3 +415,27 @@ test("segunda organização renova seu OAuth e pausa apenas novos checkouts", as
   assert.equal((await (await handlePayment(request("inscricao-checkout"))).json()).disponivel, false);
   assert.equal(preferences, 1);
 });
+
+test("Orders de teste na URL compartilhada exigem assinatura e nunca liquidam inscrições", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", () => assert.fail("Order não consulta nem altera pagamentos"));
+  const id = "ORDTST01M8C3XR0123456789ABCDEF";
+  const ts = String(Date.now());
+  const enviar = async (assinado, tipo = "order", recurso = id, extra = "", chave = legacySignatureKey) => {
+    const mac = createHmac("sha256", chave)
+      .update(`id:${assinado};request-id:fixture-order;ts:${ts};`).digest("hex");
+    const resposta = await handlePayment(new Request(edge + "/pagamentos?data.id=" + id + extra, {
+      method: "POST",
+      headers: { "x-request-id": "fixture-order", "x-signature": `ts=${ts},v1=${mac}` },
+      body: JSON.stringify({ type: tipo, action: "order.canceled", data: { id: recurso } }),
+    }));
+    return resposta.status;
+  };
+  assert.equal(await enviar(id.toLowerCase()), 200);
+  assert.equal(await enviar(id), 200);
+  assert.equal(await enviar(id, "payment"), 400);
+  assert.equal(await enviar(id, "order", id + "X"), 400);
+  assert.equal(await enviar(id, "order", id, "&data.id=123"), 401);
+  assert.equal(await enviar(id, "order", id, "", "assinatura-incorreta"), 401);
+  assert.equal(await enviar(id + "X"), 401);
+  assert.equal(fetch.mock.callCount(), 0);
+});

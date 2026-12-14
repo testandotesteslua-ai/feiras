@@ -391,7 +391,9 @@ async function paymentWebhook(req: Request, url: URL) {
   const id = ids[0] ?? "";
   const requestId = req.headers.get("x-request-id") ?? "";
   const signature = req.headers.get("x-signature") ?? "";
-  const validId = ids.length === 1 && numericId.test(id);
+  // O painel de teste também envia Orders para esta URL de Checkout Pro.
+  const sandboxOrder = /^ORDTST[A-Z0-9]{10,40}$/i.test(id);
+  const validId = ids.length === 1 && (numericId.test(id) || sandboxOrder);
   const validRequestId = /^[a-z0-9_-]{1,128}$/i.test(requestId);
   if (!validId || !validRequestId || signature.length > 512) {
     console.warn("MP checkout webhook: metadados invalidos", { validId, validRequestId, signaturePresent: !!signature });
@@ -407,15 +409,27 @@ async function paymentWebhook(req: Request, url: URL) {
     return new Response(null, { status: 401 });
   }
   const bytes = Uint8Array.from(hash.match(/../g)!, (byte) => parseInt(byte, 16));
-  const manifest = encoder.encode(`id:${id};request-id:${requestId};ts:${ts};`);
-  const verified = await Promise.all(webhookKeys.map(async (key) =>
-    crypto.subtle.verify("HMAC", await key, bytes, manifest)));
+  // Mercado Pago pode normalizar IDs alfanuméricos para minúsculas no manifesto.
+  const canonicalIds = sandboxOrder ? [...new Set([id.toLowerCase(), id])] : [id];
+  const verified = await Promise.all(canonicalIds.flatMap((value) => {
+    const manifest = encoder.encode(`id:${value};request-id:${requestId};ts:${ts};`);
+    return webhookKeys.map(async (key) => crypto.subtle.verify("HMAC", await key, bytes, manifest));
+  }));
   if (!verified.includes(true)) {
     console.warn("MP checkout webhook: assinatura nao confere", { chavesConfiguradas: webhookKeys.length });
     return new Response(null, { status: 401 });
   }
 
   const body = await req.json().catch(() => null);
+  if (sandboxOrder) {
+    // Orders de teste não autorizam alterações de inscrição ou de saldo.
+    if (body?.type !== "order" || typeof body.data?.id !== "string" ||
+        body.data.id.toLowerCase() !== id.toLowerCase()) {
+      return new Response(null, { status: 400 });
+    }
+    console.info("MP checkout webhook: Order de teste autenticada, sem liquidação");
+    return new Response(null, { status: 200 });
+  }
   if (body?.type !== "payment") return new Response(null, { status: 200 });
   const reference = url.searchParams.get("ref") ?? "";
   const oauth = url.searchParams.get("oauth") === "1";
