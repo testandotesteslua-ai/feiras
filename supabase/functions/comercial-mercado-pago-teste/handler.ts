@@ -214,16 +214,35 @@ async function liquidarVerificado(id: string, vendedor: string, pagamento: Recor
 }
 
 // A ordem é só uma pista. Apenas a consulta individual do pagamento pode liquidar.
-async function buscarNaOrdem(referencia: string, vendedor: string) {
-  const consulta = new URLSearchParams({ external_reference: referencia, limit: "10" });
+async function buscarNaOrdem(referencia: string, vendedor: string, preferencia?: string) {
+  const consulta = new URLSearchParams({ limit: "10" });
+  if (preferencia) {
+    if (!/^[0-9]+-[a-z0-9-]+$/i.test(preferencia) || !preferencia.startsWith(vendedor + "-")) {
+      throw new ErroHttp(409, "A preferência salva não corresponde ao vendedor de teste.");
+    }
+    consulta.set("preference_id", preferencia);
+  } else {
+    consulta.set("external_reference", referencia);
+  }
   const lista = await mp("/merchant_orders/search?" + consulta);
-  if (!Array.isArray(lista?.elements) || lista.elements.length > 10 || Number(lista.total ?? 0) > 10) {
-    throw new ErroHttp(502, "Não foi possível conferir todas as ordens do Mercado Pago.");
+  const total = lista?.total;
+  const vazio = lista?.elements === null && (total === 0 || total === "0");
+  const ordens = vazio ? [] : lista?.elements;
+  if (!Array.isArray(ordens) || ordens.length > 10 ||
+      (total !== undefined && (!/^\d+$/.test(String(total)) || Number(total) !== ordens.length))) {
+    console.warn("MP comercial: resposta de ordens inconclusiva", {
+      formato: lista?.elements === null ? "nulo" : Array.isArray(ordens) ? "lista" : "outro",
+      quantidade: Array.isArray(ordens) ? ordens.length : null,
+      total: Number.isSafeInteger(total) ? total : null,
+    });
+    return { encontrada: false, id: undefined, inconclusiva: true };
   }
   const ids = new Set<string>();
   let encontrada = false;
-  for (const ordem of lista.elements) {
-    if (ordem?.external_reference !== referencia) continue;
+  for (const ordem of ordens) {
+    if (ordem?.external_reference !== referencia || (preferencia && ordem.preference_id !== preferencia)) {
+      throw new ErroHttp(409, "A ordem retornada não corresponde ao checkout selecionado.");
+    }
     if (String(ordem.collector?.id) !== vendedor || !Array.isArray(ordem.payments)) {
       throw new ErroHttp(409, "Não foi possível validar a ordem com o vendedor de teste.");
     }
@@ -235,7 +254,7 @@ async function buscarNaOrdem(referencia: string, vendedor: string) {
     }
   }
   if (ids.size > 1) throw new ErroHttp(409, "Há várias operações na ordem. Confira pelo número da operação.");
-  return { encontrada, id: ids.values().next().value };
+  return { encontrada, id: ids.values().next().value, inconclusiva: false };
 }
 
 async function conciliar(req: Request, origin: string) {
@@ -271,9 +290,11 @@ async function conciliar(req: Request, origin: string) {
   const achados = lista.results.filter((item: { id: unknown; external_reference: unknown }) =>
     MP_ID.test(String(item.id)) && item.external_reference === referencia);
   if (!achados.length) {
-    const ordem = await buscarNaOrdem(referencia, vendedor);
+    const ordem = await buscarNaOrdem(referencia, vendedor, interno.preferencia);
     if (!ordem.id) {
-      const motivo = ordem.encontrada
+      const motivo = ordem.inconclusiva
+        ? "Nenhum pagamento localizado. O Mercado Pago não confirmou se há uma ordem. Não repita a compra."
+        : ordem.encontrada
         ? "O Mercado Pago registrou a ordem, mas ela ainda não tem pagamento associado."
         : "O Mercado Pago não retornou ordem nem pagamento para este pedido.";
       return responder(200, { encontrados: 0, processados: 0, falhas: 0, motivo }, origin);

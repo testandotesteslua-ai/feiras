@@ -41,3 +41,9 @@ O vendedor 3870233502 corresponde ao cadastro OAuth da Feira A e ao prefixo da p
 Para o pedido terminado em b7dfb556, a pesquisa de pagamentos por referência retornou sem operação correspondente. O banco manteve o pedido aberto e os logs consultados mostraram HTTP 200 na conciliação. Isso não identifica a causa do erro exibido pelo checkout hospedado.
 
 A consulta administrativa sem número agora também pesquisa merchant_orders por referência quando não encontra pagamento. A ordem orienta a consulta individual e nunca autoriza créditos sozinha. Os testes com respostas simuladas cobriram ausência de ordem, ordem vazia, operação repetida, múltiplas operações, vendedor divergente, referência divergente, live_mode verdadeiro e aprovação sandbox. A consulta com a sessão da organização ainda precisa confirmar o resultado do provedor para o pedido aberto.
+
+### Ajuste da consulta de ordens
+
+Em 15/12, o histórico mostrou erro HTTP 502 gerado pelo próprio conciliador após a pesquisa sem pagamento correspondente. A versão anterior não registrava o formato da resposta do provedor. A mensagem não permite identificar a causa da falha no checkout hospedado.
+
+O conciliador agora pesquisa a ordem com o preference_id extraído do link salvo pelo servidor, sob a autorização administrativa já existente. Para pedidos antigos sem esse identificador, usa a referência externa. Quando a lista é nula, só considera a busca vazia se o total for explicitamente zero. Respostas inconclusivas não geram créditos. O diagnóstico registra apenas formato e contagem. Os testes simulam lista nula, total incompatível e preferência divergente.

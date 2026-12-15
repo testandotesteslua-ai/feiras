@@ -262,18 +262,19 @@ test('voltar do checkout pelo histórico atualiza os pedidos sem repetir a compr
 test('ordem comercial só indica o ID e nunca autoriza créditos por conta própria',async t=>{
   const referencia='cn-comercial-teste:'+pedido;
   const ordem={collector:{id:12345},external_reference:referencia,payments:[],status:'closed'};
-  let elements=[],consultas=0,liquidacoes=0;
+  let elements=[],consultas=0,liquidacoes=0,total,preferencia;
   let pagamento={id:765,collector_id:12345,external_reference:referencia,live_mode:false,currency_id:'BRL',
     payment_type_id:'credit_card',transaction_amount:29.9,status:'approved',date_last_updated:'2026-12-08T14:17:23Z'};
   t.mock.method(globalThis,'fetch',async(input,init)=>{
     const url=new URL(input),path=url.pathname;
-    if(path.endsWith('/cn_comercial_pedido_para_conciliar'))return Response.json({criado_em:'2026-12-08T14:17:00Z'});
+    if(path.endsWith('/cn_comercial_pedido_para_conciliar'))return Response.json({preferencia,criado_em:'2026-12-08T14:17:00Z'});
     if(path==='/users/me')return Response.json({id:12345,nickname:'TESTUSER12345',site_id:'MLB'});
     if(path==='/v1/payments/search')return Response.json({results:[]});
     if(path==='/merchant_orders/search'){
-      assert.equal(url.searchParams.get('external_reference'),referencia);
+      if(preferencia)assert.equal(url.searchParams.get('preference_id'),preferencia);
+      else assert.equal(url.searchParams.get('external_reference'),referencia);
       assert.equal(init.method,'GET');
-      return Response.json({elements});
+      return Response.json({elements,total});
     }
     if(path==='/v1/payments/765'){consultas++;return Response.json(pagamento)}
     if(path.endsWith('/cn_comercial_liquidar_teste')){liquidacoes++;return Response.json('pago')}
@@ -282,7 +283,17 @@ test('ordem comercial só indica o ID e nunca autoriza créditos por conta próp
   const buscar=()=>atender(new Request(edge+'/conciliar',{method:'POST',
     headers:{Origin:site,Authorization:'Bearer admin-fixture'},body:JSON.stringify({pedido})}));
   assert.match((await (await buscar()).json()).motivo,/nem pagamento/);
-  elements=[ordem];
+  preferencia='12345-abc';
+  elements=null;total=0;
+  assert.match((await (await buscar()).json()).motivo,/nem pagamento/);
+  total=undefined;
+  assert.match((await (await buscar()).json()).motivo,/não confirmou/);
+  total=2;elements=[ordem];
+  assert.match((await (await buscar()).json()).motivo,/não confirmou/);
+  total=1;
+  ordem.preference_id='12345-outra';
+  assert.equal((await buscar()).status,409);
+  ordem.preference_id=preferencia;
   assert.match((await (await buscar()).json()).motivo,/registrou a ordem/);
   ordem.payments=[{id:765},{id:766}];
   assert.equal((await buscar()).status,409);
