@@ -66,3 +66,22 @@ A API do pagamento de 08/12 confirma approved, accredited e live_mode=true. A re
 Nas preferências novas, a aplicação voltou a enviar /comercial.html nas três URLs de retorno. A referência externa continua sendo lida. Se o provedor omitir o pedido, a mesma aba pode recuperar seu identificador por até 30 minutos, vinculado ao usuário e à organização. A informação local não autoriza crédito. O checkout hospedado falhou antes de retornar à aplicação. Não há prova de que o parâmetro causou o erro. Nenhuma preferência anterior foi alterada.
 
 A suíte local passou em 69 testes. Não houve nova tentativa de pagamento no provedor. A compatibilidade da credencial com o fluxo de teste e uma liquidação automática sem exceção continuam pendentes.
+
+## Validação comercial por ordem de teste · atualização de 15/12
+
+Esta seção atualiza a regra histórica de bloqueio de live_mode descrita acima. A conta vendedora de teste mostrou a aplicação TestApp-1c4523a1 com o mesmo identificador registrado nas quatro preferências comerciais. A consulta autenticada da operação de 08/12 retornou live_mode=true no pagamento e is_test=true na ordem do Mercado Pago. A identificação da ordem veio do próprio pagamento consultado pela API.
+
+O webhook assinado, a consulta por ID e a busca por referência usam o mesmo validador. O vendedor precisa ter o ID configurado, site MLB, apelido de teste e a marca test_user. Para pagamentos com live_mode=true, a função exige também:
+
+- Ordem do tipo mercadopago consultada por HTTPS no provedor, com is_test booleano verdadeiro, ID e referência externa correspondentes.
+- Mesmo vendedor e mesmo comprador da transação, com IDs distintos.
+- Um único registro correspondente ao pagamento dentro da ordem, em BRL e com o mesmo valor. Para aprovar, a ordem deve confirmar a aprovação desse pagamento e o total deve corresponder.
+- Preferência vinculada exatamente à URL sandbox salva no pedido de uma organização de homologação habilitada. Apenas o serviço pode executar a nova função SQL.
+
+Continuam em vigor as verificações de assinatura, acesso, valor, meio, estado e idempotência. A mensagem recebida do navegador ou do webhook não comprova o ambiente. A regra não contém IDs de uma operação específica e não requer exceção temporária.
+
+Foi executado um diagnóstico temporário somente de leitura sobre a operação anterior, com autenticação de curta duração. O validador passou sem chamar a liquidação. A verificação SQL bloqueou preferência trocada e não deu acesso a anon ou authenticated. Os testes locais incluíram ordem real, indicação de teste inválida, vendedor sem marca de teste, identidade divergente, valor, moeda, referência, preferência e status inconsistentes, resposta indisponível e repetição do evento.
+
+As tentativas sem ordem em 14 e 15/12 não passam por essa validação. Permanece pendente comprovar a criação da ordem e a liquidação automática em uma nova compra de teste, quando autorizada. Nenhum pagamento anterior foi reprocessado.
+
+Suíte de regressão após a mudança — 70 testes aprovados. A função comercial v32 está ativa e o código publicado foi conferido. A operação anterior manteve um pagamento, um evento e dois lotes.

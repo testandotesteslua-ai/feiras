@@ -46,7 +46,7 @@ test('somente preferência correspondente e sandbox é gravada',async t=>{
     const route=new URL(input).pathname;
     const body=init.body?JSON.parse(init.body):null;
     if(route.endsWith('/cn_comercial_novo_pedido'))return Response.json({id:pedido,valor_centavos:2990});
-    if(route==='/users/me')return Response.json({id:12345,nickname:'TESTUSER12345',site_id:'MLB'});
+    if(route==='/users/me')return Response.json({id:12345,nickname:'TESTUSER12345',tags:['test_user'],site_id:'MLB'});
     if(route.endsWith('/cn_comercial_checkout_teste')){
       assert.equal(init.headers.Authorization,'Bearer service-fixture');
       if(body.p_url){gravada++;assert.equal(body.p_url,checkout);return Response.json({url:checkout})}
@@ -102,7 +102,7 @@ test('conciliação por operação consulta apenas a transação indicada e exig
       assert.deepEqual(JSON.parse(init.body),{p_pedido:pedido});
       return Response.json({criado_em:'2026-12-08T14:17:00Z'});
     }
-    if(route==='/users/me')return Response.json({id:12345,nickname:'TESTUSER12345',site_id:'MLB'});
+    if(route==='/users/me')return Response.json({id:12345,nickname:'TESTUSER12345',tags:['test_user'],site_id:'MLB'});
     if(route==='/v1/payments/search'){
       assert.equal(new URL(input).searchParams.get('external_reference'),referencia);
       return Response.json({results:[atual]});
@@ -268,7 +268,7 @@ test('ordem comercial só indica o ID e nunca autoriza créditos por conta próp
   t.mock.method(globalThis,'fetch',async(input,init)=>{
     const url=new URL(input),path=url.pathname;
     if(path.endsWith('/cn_comercial_pedido_para_conciliar'))return Response.json({preferencia,criado_em:'2026-12-08T14:17:00Z'});
-    if(path==='/users/me')return Response.json({id:12345,nickname:'TESTUSER12345',site_id:'MLB'});
+    if(path==='/users/me')return Response.json({id:12345,nickname:'TESTUSER12345',tags:['test_user'],site_id:'MLB'});
     if(path==='/v1/payments/search')return Response.json({results:[]});
     if(path==='/merchant_orders/search'){
       if(preferencia)assert.equal(url.searchParams.get('preference_id'),preferencia);
@@ -335,4 +335,61 @@ test('retorno sem parâmetros recupera só o pedido da aba, organização e usu�
   await abrir();
   for(const k of memoria.keys())memoria.set(k,JSON.stringify({pedido,ate:0}));
   assert.equal(voltar(qs,org).pedido,null);
+});
+
+test('live_mode exige ordem de teste vinculada, vendedor de teste e preferência salva',async t=>{
+  const external_reference='cn-comercial-teste:'+pedido;
+  const pagamento={id:987,collector_id:12345,payer:{id:321},order:{type:'mercadopago',id:678},
+    external_reference,live_mode:true,currency_id:'BRL',payment_type_id:'credit_card',
+    transaction_amount:29.9,status:'approved',date_last_updated:'2026-12-08T14:17:23Z'};
+  const item={id:987,transaction_amount:29.9,currency_id:'BRL',status:'approved'};
+  const original={id:678,is_test:true,collector:{id:12345},payer:{id:321},external_reference,
+    preference_id:'12345-abc',payments:[item],total_amount:29.9};
+  let ordem=original,tags=['test_user'],gravacoes=0;
+  t.mock.method(globalThis,'fetch',async(input,init)=>{
+    const path=new URL(input).pathname;
+    if(path.endsWith('/cn_comercial_pedido_para_conciliar'))return Response.json({criado_em:'2026-12-08T14:17:00Z'});
+    if(path==='/users/me')return Response.json({id:12345,nickname:'TESTUSER12345',tags,site_id:'MLB'});
+    if(path==='/v1/payments/987')return Response.json(pagamento);
+    if(path==='/merchant_orders/678'){
+      assert.equal(init.method,'GET');
+      return ordem?Response.json(ordem):new Response(null,{status:503});
+    }
+    if(path.endsWith('/cn_comercial_confere_preferencia_teste')){
+      const dados=JSON.parse(init.body);
+      assert.equal(init.headers.Authorization,'Bearer service-fixture');
+      assert.equal(dados.p_pedido,pedido);
+      return Response.json(dados.p_preferencia==='12345-abc');
+    }
+    if(path.endsWith('/cn_comercial_liquidar_teste')){
+      gravacoes++;
+      return Response.json(gravacoes===1?'pago':'duplicado_ou_desatualizado');
+    }
+    assert.fail(path);
+  });
+  const consultar=()=>atender(new Request(edge+'/conciliar',{method:'POST',
+    headers:{Origin:site,Authorization:'Bearer admin-fixture'},body:JSON.stringify({pedido,pagamento:'987'})}));
+  for(const campo of [{is_test:false},{is_test:'true'},{is_test:null},{id:4},{collector:{id:444}},
+    {payer:{id:12345}},{payer:null},{external_reference:'outra'},{preference_id:'12345-outra'},
+    {payments:[]},{payments:[item,item]},{payments:[{...item,id:98}]},{total_amount:1},
+    {payments:[{...item,currency_id:'USD'}]},{payments:[{...item,status:'pending'}]},
+    {payments:[{...item,transaction_amount:1}]}]){
+    ordem={...original,...campo};
+    assert.equal((await (await consultar()).json()).processados,0);
+  }
+  ordem=null;
+  assert.equal((await consultar()).status,502);
+  ordem=original;tags=[];
+  assert.equal((await consultar()).status,503);
+  tags=['test_user'];
+  assert.equal(gravacoes,0);
+  assert.equal((await (await consultar()).json()).processados,1);
+  const ts=Math.floor(Date.now()/1000);
+  const {createHmac}=await import('node:crypto');
+  const mac=createHmac('sha256',env.CN_MP_WEBHOOK_TESTE).update('id:987;request-id:retorno;ts:'+ts+';').digest('hex');
+  const resposta=await atender(new Request(edge+'/webhook?data.id=987',{method:'POST',
+    headers:{'x-request-id':'retorno','x-signature':'ts='+ts+',v1='+mac},
+    body:JSON.stringify({type:'payment',data:{id:987},live_mode:true})}));
+  assert.equal((await resposta.json()).processado,false);
+  assert.equal(gravacoes,2);
 });

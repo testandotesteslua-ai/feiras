@@ -57,7 +57,7 @@ async function validarVendedor() {
   const vendedor = await mp("/users/me");
   const esperado = env("CN_MP_VENDEDOR_TESTE");
   if (!MP_ID.test(esperado) || String(vendedor.id) !== esperado ||
-      vendedor.site_id !== "MLB" || !/^TESTUSER\d+$/i.test(String(vendedor.nickname))) {
+      vendedor.site_id !== "MLB" || !Array.isArray(vendedor.tags) || !vendedor.tags.includes("test_user") || !/^TESTUSER\d+$/i.test(String(vendedor.nickname))) {
     throw new ErroHttp(503, "Vendedor de teste não confirmado");
   }
   return esperado;
@@ -169,6 +169,32 @@ async function webhook(req: Request, url: URL) {
   return responder(200, { processado: motivo === null });
 }
 
+// O Checkout Pro de um vendedor de teste pode marcar o pagamento como live.
+// Somente a ordem consultada no provedor e vinculada ao checkout sandbox salvo
+// pode confirmar o ambiente nesse caso. O corpo do webhook não serve como prova.
+async function ordemTesteConfirmada(pagamento: Record<string, unknown>, vendedor: string, pedido: string) {
+  const origem = pagamento.order as { id?: unknown; type?: unknown } | undefined;
+  const comprador = String((pagamento.payer as {id?: unknown} | undefined)?.id);
+  const ordemId = String(origem?.id);
+  if (origem?.type !== "mercadopago" || !MP_ID.test(ordemId) ||
+      !MP_ID.test(comprador) || comprador === vendedor) return false;
+
+  const ordem = await mp("/merchant_orders/" + ordemId);
+  const pref = ordem?.preference_id;
+  if (ordem?.is_test !== true || String(ordem.id) !== ordemId ||
+      ordem.external_reference !== REFERENCE + pedido ||
+      String(ordem.collector?.id) !== vendedor || String(ordem.payer?.id) !== comprador ||
+      typeof pref !== "string" || !pref.startsWith(vendedor + "-") ||
+      !Array.isArray(ordem.payments)) return false;
+  const itens = ordem.payments.filter((item: { id?: unknown }) => String(item?.id) === String(pagamento.id));
+  if (itens.length !== 1 || itens[0].transaction_amount !== pagamento.transaction_amount ||
+      itens[0].currency_id !== "BRL" || (pagamento.status === "approved" &&
+      (itens[0].status !== "approved" || ordem.total_amount !== pagamento.transaction_amount))) return false;
+  return await rpc("cn_comercial_confere_preferencia_teste", {
+    p_pedido: pedido, p_preferencia: pref,
+  }) === true;
+}
+
 async function liquidarVerificado(id: string, vendedor: string, pagamento: Record<string, unknown>) {
   const referencia = String(pagamento.external_reference ?? "");
   const pedido = referencia.startsWith(REFERENCE) ? referencia.slice(REFERENCE.length) : "";
@@ -178,9 +204,10 @@ async function liquidarVerificado(id: string, vendedor: string, pagamento: Recor
   if (String(pagamento.collector_id) !== vendedor) {
     return "O recebedor informado pelo Mercado Pago não corresponde ao vendedor de teste configurado.";
   }
-  if (pagamento.live_mode !== false) {
+  if (pagamento.live_mode !== false && !(pagamento.live_mode === true &&
+      await ordemTesteConfirmada(pagamento, vendedor, pedido))) {
     return pagamento.live_mode === true
-      ? "A API do Mercado Pago marcou a operação como live_mode=true. O pedido continua em aberto e nenhum crédito foi liberado."
+      ? "Pagamento com live_mode=true sem confirmação da ordem de teste. Nenhum crédito liberado nesta consulta."
       : "A API do Mercado Pago não confirmou que a operação foi feita no sandbox.";
   }
   if (pagamento.currency_id !== "BRL") return "O Mercado Pago retornou uma moeda diferente de real.";
