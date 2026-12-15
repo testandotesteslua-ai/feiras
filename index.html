@@ -2080,6 +2080,7 @@ TELAS['org-planos']=async()=>{
       ${compras_teste&&o.modalidade!=='experimental'?`<button class="btn sec" data-cn-comprar="${esc(o.codigo)}" data-cn-valor="${esc(o.lancamento_centavos)}" data-cn-org="${esc(org)}">Abrir checkout de teste</button>`:''}
     </section>`).join('')}
     <section class="painel"><h2>Histórico de pedidos</h2>
+      <button class="mini" data-go="org-planos">Atualizar pedidos</button>
       ${S.admin&&compras_teste?`<label for="cn-comercial-operacao">Número da operação (opcional)</label>
       <input id="cn-comercial-operacao" inputmode="numeric" maxlength="24" autocomplete="off">
       <p id="cn-comercial-conciliacao-status" class="sub" role="status"></p>`:''}
@@ -2087,7 +2088,6 @@ TELAS['org-planos']=async()=>{
       <small style="display:block">${esc(new Date(p.criado_em).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}))} · Pedido …${esc(p.id.slice(-8))}</small></span>
       <b>${mpReais(p.valor_centavos)}</b></div>
       ${S.admin&&compras_teste&&p.estado==='aberto'?`<button class="mini" data-cn-conciliar="${esc(p.id)}" data-cn-org="${esc(org)}">Verificar pagamento</button>`:''}`).join('')||'<p class="sub">Nenhum pedido.</p>'}
-      <button class="mini" data-go="org-planos">Atualizar pedidos</button>
     </section>`;
 };
 
@@ -4797,6 +4797,11 @@ abrirCancelar=async function(e){if(!await podeCancelarEdicao(e)){toast(edicaoSem
 document.addEventListener('change',ev=>{if(ev.target.id!=='e-variosdias')return;const on=ev.target.checked,w=$('#e-fim-w'),l=$('#e-data-l');if(w)w.hidden=!on;if(l)l.textContent=on?'Primeiro dia':'Data';
   const fi=$('#e-fim');if(fi){if(!on)fi.value='';else if(!fi.value&&$('#e-data')?.value){const d=new Date($('#e-data').value+'T12:00');d.setDate(d.getDate()+1);fi.value=d.toISOString().slice(0,10)}fi.dispatchEvent(new Event('input',{bubbles:true}));fi.dispatchEvent(new Event('change',{bubbles:true}))}
   if(typeof diaUnVis==='function')diaUnVis()});
+
+// Voltar pelo navegador pode restaurar a lista anterior à criação do pedido.
+window.addEventListener('pageshow',ev=>{
+  if(ev.persisted&&S.sessao&&S.tela==='org-planos')renderMantendo();
+});
 
 let ultAtualiza=Date.now();
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible'||!S.sessao)return;if(Date.now()-ultAtualiza<30000)return;

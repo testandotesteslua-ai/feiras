@@ -238,3 +238,23 @@ test('retorno só consulta pedido aberto da organização e confirma pelo saldo 
   await executar(S,sb,org,gestao);
   assert.equal(chamadas,1);
 });
+
+test('voltar do checkout pelo histórico atualiza os pedidos sem repetir a compra',async()=>{
+  const {readFileSync}=await import('node:fs');
+  const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+  const trecho=html.slice(html.indexOf("window.addEventListener('pageshow'"),html.indexOf('let ultAtualiza='));
+  let mostrar,leituras=0;
+  const S={sessao:{},tela:'org-planos'};
+  Function('window','S','renderMantendo',trecho)({
+    addEventListener(evento,fn){assert.equal(evento,'pageshow');mostrar=fn}
+  },S,()=>leituras++);
+  mostrar({persisted:false});
+  assert.equal(leituras,0);
+  mostrar({persisted:true});
+  assert.equal(leituras,1);
+  S.tela='inicio';
+  mostrar({persisted:true});
+  S.tela='org-planos';S.sessao=null;
+  mostrar({persisted:true});
+  assert.equal(leituras,1);
+});
