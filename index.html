@@ -1476,7 +1476,7 @@ async function carregarUsuario(){
   }
   if(qs.get('comercial')==='1'&&S.papel==='organizadora'){
     S.tela='org-planos';
-    S.retornoComercial={org:S.org?.id,pedido:qs.get('pedido'),pagamento:qs.get('operacao')};
+    S.retornoComercial=identificarRetornoComercial(qs,S.org?.id);
     for(const k of ['comercial','pedido','operacao'])qs.delete(k);
     history.replaceState(null,'',location.pathname+(qs.size?'?'+qs:'')+location.hash);
   }
@@ -2006,6 +2006,20 @@ async function mercadoPagoTeste(acao,campos={}){
 }
 
 const mpReais=centavos=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(centavos/100);
+// Só indica qual pedido consultar. A autorização e o estado vêm do servidor.
+function identificarRetornoComercial(qs,org){
+  let pedido=qs.get('pedido');
+  try{
+    const chave=chaveU('cn-checkout-'+org);
+    const salvo=sessionStorage.getItem(chave);
+    sessionStorage.removeItem(chave);
+    if(!pedido&&salvo){
+      const ultimo=JSON.parse(salvo);
+      if(ultimo.ate>Date.now())pedido=ultimo.pedido;
+    }
+  }catch{}
+  return {org,pedido,pagamento:qs.get('operacao')};
+}
 const pedidosComerciais=new Map();
 async function comprarOfertaTeste(organizacao,codigo,meio,valorEsperado){
   const chave=JSON.stringify([organizacao,codigo,meio,valorEsperado]);
@@ -2021,6 +2035,11 @@ async function comprarOfertaTeste(organizacao,codigo,meio,valorEsperado){
   if(!url||!['https://sandbox.mercadopago.com','https://sandbox.mercadopago.com.br'].includes(url.origin)||url.username||url.password){
     throw new Error('O Mercado Pago não retornou um endereço de teste válido.');
   }
+  try{
+    const chave=chaveU('cn-checkout-'+organizacao);
+    sessionStorage.removeItem(chave);
+    if(data.pedido)sessionStorage.setItem(chave,JSON.stringify({pedido:data.pedido,ate:Date.now()+30*60*1000}));
+  }catch{}
   return url.href;
 }
 

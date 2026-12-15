@@ -54,7 +54,7 @@ test('somente preferência correspondente e sandbox é gravada',async t=>{
     }
     if(route==='/checkout/preferences'){
       assert.equal(body.items[0].unit_price,29.9);
-      for(const destino of Object.values(body.back_urls))assert.equal(destino,site+'/comercial.html?pedido='+pedido);
+      for(const destino of Object.values(body.back_urls))assert.equal(destino,site+'/comercial.html');
       assert.equal(body.marketplace_fee,undefined);
       return Response.json({
         collector_id:12345,external_reference:tipo==='referencia divergente'?'outra':body.external_reference,
@@ -70,7 +70,7 @@ test('somente preferência correspondente e sandbox é gravada',async t=>{
     assert.equal(gravada,0);
   }
   tipo='válida';
-  assert.deepEqual(await (await atender(req())).json(),{url:checkout});
+  assert.deepEqual(await (await atender(req())).json(),{url:checkout,pedido});
   assert.equal(gravada,1);
 });
 test('notificação sem assinatura e conciliação por não admin ficam bloqueadas',async t=>{
@@ -312,4 +312,27 @@ test('ordem comercial só indica o ID e nunca autoriza créditos por conta próp
   assert.equal((await (await buscar()).json()).processados,1);
   assert.equal(consultas,3);
   assert.equal(liquidacoes,1);
+});
+
+test('retorno sem parâmetros recupera só o pedido da aba, organização e usuário, uma vez',async()=>{
+  const {readFileSync}=await import('node:fs');
+  const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+  const trecho=html.slice(html.indexOf('function identificarRetornoComercial'),html.indexOf("TELAS['org-planos']="));
+  const memoria=new Map();
+  const storage={getItem:k=>memoria.get(k),setItem:(k,v)=>memoria.set(k,v),removeItem:k=>memoria.delete(k)};
+  let usuario='u1';
+  const sb={functions:{invoke:async()=>({data:{url:checkout,pedido}})}};
+  const [comprar,voltar]=Function('sessionStorage','chaveU','sb',trecho+';return [comprarOfertaTeste,identificarRetornoComercial]')(storage,k=>k+usuario,sb);
+  const qs=new URLSearchParams();
+  const abrir=()=>comprar(org,'avulso','cartao',2990);
+  assert.equal(await abrir(),checkout);
+  assert.equal(voltar(qs,'outra').pedido,null);
+  usuario='u2';assert.equal(voltar(qs,org).pedido,null);
+  usuario='u1';assert.equal(voltar(qs,org).pedido,pedido);
+  assert.equal(voltar(qs,org).pedido,null);
+  await abrir();
+  assert.equal(voltar(new URLSearchParams({pedido:org}),org).pedido,org);
+  await abrir();
+  for(const k of memoria.keys())memoria.set(k,JSON.stringify({pedido,ate:0}));
+  assert.equal(voltar(qs,org).pedido,null);
 });

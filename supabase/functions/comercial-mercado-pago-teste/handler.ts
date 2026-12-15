@@ -118,10 +118,10 @@ async function checkout(req: Request, origin: string) {
   }
   const vendedor = await validarVendedor();
   const iniciar = await rpc("cn_comercial_checkout_teste", { p_pedido: pedido.id });
-  if (iniciar.url) return responder(200, { url: iniciar.url }, origin);
+  if (iniciar.url) return responder(200, { url: iniciar.url, pedido: pedido.id }, origin);
   if (iniciar.revisao) throw new ErroHttp(409, "Checkout anterior aguarda revisão");
 
-  const retorno = origin + "/comercial.html?pedido=" + encodeURIComponent(pedido.id);
+  const retorno = origin + "/comercial.html";
   const notificar = env("SUPABASE_URL") + "/functions/v1/comercial-mercado-pago-teste/webhook?source_news=webhooks";
   const excluir = meio === "pix"
     ? ["credit_card", "debit_card", "prepaid_card", "ticket", "atm"]
@@ -148,7 +148,8 @@ async function checkout(req: Request, origin: string) {
   if (url.protocol !== "https:" || !PROVEDOR.has(url.hostname) || url.port || url.username || url.password) {
     throw new ErroHttp(502, "Endereço de teste inválido");
   }
-  return responder(200, await rpc("cn_comercial_checkout_teste", { p_pedido: pedido.id, p_url: url.href }), origin);
+  const salvo = await rpc("cn_comercial_checkout_teste", { p_pedido: pedido.id, p_url: url.href });
+  return responder(200, { url: salvo.url, pedido: pedido.id }, origin);
 }
 
 async function webhook(req: Request, url: URL) {

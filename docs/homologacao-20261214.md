@@ -47,3 +47,22 @@ A consulta administrativa sem número agora também pesquisa merchant_orders por
 Em 15/12, o histórico mostrou erro HTTP 502 gerado pelo próprio conciliador após a pesquisa sem pagamento correspondente. A versão anterior não registrava o formato da resposta do provedor. A mensagem não permite identificar a causa da falha no checkout hospedado.
 
 O conciliador agora pesquisa a ordem com o preference_id extraído do link salvo pelo servidor, sob a autorização administrativa já existente. Para pedidos antigos sem esse identificador, usa a referência externa. Quando a lista é nula, só considera a busca vazia se o total for explicitamente zero. Respostas inconclusivas não geram créditos. O diagnóstico registra apenas formato e contagem. Os testes simulam lista nula, total incompatível e preferência divergente.
+
+## Comparação direta das quatro preferências · 15/12
+
+Consultas GET autenticadas no Mercado Pago, sem criar preferências nem movimentar valores. O diagnóstico temporário foi removido. A versão 27 publicada foi conferida contra o código do repositório.
+
+| Pedido | Data em Brasília | Ordens | Pagamentos | Retorno |
+| --- | --- | ---: | ---: | --- |
+| 67cb4275 | 08/12 | 1 | 1 | /comercial.html |
+| 040bd04c | 14/12 | 0 | 0 | /comercial.html com pedido |
+| b96b020f | 14/12 | 0 | 0 | /comercial.html com pedido |
+| b7dfb556 | 15/12 | 0 | 0 | /comercial.html com pedido |
+
+As quatro preferências foram acessíveis pela credencial comercial atual, vinculada a um vendedor com a marca test_user. O client_id retornado foi 1642877554180041 nas quatro. O nome do perfil no painel não permite inferir esse identificador. A referência externa e o recebedor conferem em cada caso. O valor de R$ 29,90, a moeda BRL, o parcelamento em uma vez, exclusões de meios, comissão zero, validade de aproximadamente 30 minutos, URL de notificação comercial e domínio sandbox coincidem. A pesquisa das três preferências recentes retornou total zero e elements nulo.
+
+A API do pagamento de 08/12 confirma approved, accredited e live_mode=true. A referência e o ID reproduzem o hash da exceção administrativa expirada em 10/12. A operação foi atualizada às 11h17 e registrada no banco às 11h37. Não há comprovação de liberação automática. A credencial atual é da família APP_USR em conta de teste. Não há evidência de que os valores secretos sejam idênticos aos de 08/12. O bloqueio comercial para live_mode=true continua em vigor.
+
+Nas preferências novas, a aplicação voltou a enviar /comercial.html nas três URLs de retorno. A referência externa continua sendo lida. Se o provedor omitir o pedido, a mesma aba pode recuperar seu identificador por até 30 minutos, vinculado ao usuário e à organização. A informação local não autoriza crédito. O checkout hospedado falhou antes de retornar à aplicação. Não há prova de que o parâmetro causou o erro. Nenhuma preferência anterior foi alterada.
+
+A suíte local passou em 69 testes. Não houve nova tentativa de pagamento no provedor. A compatibilidade da credencial com o fluxo de teste e uma liquidação automática sem exceção continuam pendentes.
