@@ -258,3 +258,47 @@ test('voltar do checkout pelo histórico atualiza os pedidos sem repetir a compr
   mostrar({persisted:true});
   assert.equal(leituras,1);
 });
+
+test('ordem comercial só indica o ID e nunca autoriza créditos por conta própria',async t=>{
+  const referencia='cn-comercial-teste:'+pedido;
+  const ordem={collector:{id:12345},external_reference:referencia,payments:[],status:'closed'};
+  let elements=[],consultas=0,liquidacoes=0;
+  let pagamento={id:765,collector_id:12345,external_reference:referencia,live_mode:false,currency_id:'BRL',
+    payment_type_id:'credit_card',transaction_amount:29.9,status:'approved',date_last_updated:'2026-12-08T14:17:23Z'};
+  t.mock.method(globalThis,'fetch',async(input,init)=>{
+    const url=new URL(input),path=url.pathname;
+    if(path.endsWith('/cn_comercial_pedido_para_conciliar'))return Response.json({criado_em:'2026-12-08T14:17:00Z'});
+    if(path==='/users/me')return Response.json({id:12345,nickname:'TESTUSER12345',site_id:'MLB'});
+    if(path==='/v1/payments/search')return Response.json({results:[]});
+    if(path==='/merchant_orders/search'){
+      assert.equal(url.searchParams.get('external_reference'),referencia);
+      assert.equal(init.method,'GET');
+      return Response.json({elements});
+    }
+    if(path==='/v1/payments/765'){consultas++;return Response.json(pagamento)}
+    if(path.endsWith('/cn_comercial_liquidar_teste')){liquidacoes++;return Response.json('pago')}
+    assert.fail(path);
+  });
+  const buscar=()=>atender(new Request(edge+'/conciliar',{method:'POST',
+    headers:{Origin:site,Authorization:'Bearer admin-fixture'},body:JSON.stringify({pedido})}));
+  assert.match((await (await buscar()).json()).motivo,/nem pagamento/);
+  elements=[ordem];
+  assert.match((await (await buscar()).json()).motivo,/registrou a ordem/);
+  ordem.payments=[{id:765},{id:766}];
+  assert.equal((await buscar()).status,409);
+  ordem.payments=[{id:765},{id:765}];
+  ordem.collector.id=888;
+  assert.equal((await buscar()).status,409);
+  assert.equal(consultas,0);
+  ordem.collector.id=12345;
+  pagamento.external_reference='outro';
+  assert.equal((await (await buscar()).json()).processados,0);
+  pagamento.external_reference=referencia;
+  pagamento.live_mode=true;
+  assert.equal((await (await buscar()).json()).processados,0);
+  assert.equal(liquidacoes,0);
+  pagamento.live_mode=false;
+  assert.equal((await (await buscar()).json()).processados,1);
+  assert.equal(consultas,3);
+  assert.equal(liquidacoes,1);
+});

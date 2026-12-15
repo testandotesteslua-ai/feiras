@@ -3461,7 +3461,7 @@ document.addEventListener('click',async ev=>{
         const detalhe=await error.context?.json?.().catch(()=>null);
         throw new Error(detalhe?.erro||'Não foi possível consultar o pagamento de teste.');
       }
-      if(!data.encontrados){status.textContent=pagamento?'Essa operação não corresponde ao pedido selecionado.':'Ainda não há operação para este pedido. Confira novamente mais tarde.';return}
+      if(!data.encontrados){status.textContent=data.motivo||(pagamento?'Essa operação não corresponde ao pedido selecionado.':'Ainda não há operação para este pedido. Confira novamente mais tarde.');return}
       if(!data.processados){status.textContent=data.motivo||'A operação foi encontrada, mas não atendeu às regras de conciliação sandbox.';return}
       if(S.tela==='org-planos'&&S.org?.id===d.cnOrg){
         await renderMantendo();

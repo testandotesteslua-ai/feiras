@@ -213,6 +213,31 @@ async function liquidarVerificado(id: string, vendedor: string, pagamento: Recor
   return null;
 }
 
+// A ordem é só uma pista. Apenas a consulta individual do pagamento pode liquidar.
+async function buscarNaOrdem(referencia: string, vendedor: string) {
+  const consulta = new URLSearchParams({ external_reference: referencia, limit: "10" });
+  const lista = await mp("/merchant_orders/search?" + consulta);
+  if (!Array.isArray(lista?.elements) || lista.elements.length > 10 || Number(lista.total ?? 0) > 10) {
+    throw new ErroHttp(502, "Não foi possível conferir todas as ordens do Mercado Pago.");
+  }
+  const ids = new Set<string>();
+  let encontrada = false;
+  for (const ordem of lista.elements) {
+    if (ordem?.external_reference !== referencia) continue;
+    if (String(ordem.collector?.id) !== vendedor || !Array.isArray(ordem.payments)) {
+      throw new ErroHttp(409, "Não foi possível validar a ordem com o vendedor de teste.");
+    }
+    encontrada = true;
+    for (const item of ordem.payments) {
+      const id = String(item?.id);
+      if (!MP_ID.test(id)) throw new ErroHttp(502, "Identificador de pagamento inválido na ordem.");
+      ids.add(id);
+    }
+  }
+  if (ids.size > 1) throw new ErroHttp(409, "Há várias operações na ordem. Confira pelo número da operação.");
+  return { encontrada, id: ids.values().next().value };
+}
+
 async function conciliar(req: Request, origin: string) {
   const jwt = req.headers.get("authorization");
   if (!jwt?.startsWith("Bearer ")) throw new ErroHttp(401, "Entre para continuar");
@@ -245,6 +270,16 @@ async function conciliar(req: Request, origin: string) {
   }
   const achados = lista.results.filter((item: { id: unknown; external_reference: unknown }) =>
     MP_ID.test(String(item.id)) && item.external_reference === referencia);
+  if (!achados.length) {
+    const ordem = await buscarNaOrdem(referencia, vendedor);
+    if (!ordem.id) {
+      const motivo = ordem.encontrada
+        ? "O Mercado Pago registrou a ordem, mas ela ainda não tem pagamento associado."
+        : "O Mercado Pago não retornou ordem nem pagamento para este pedido.";
+      return responder(200, { encontrados: 0, processados: 0, falhas: 0, motivo }, origin);
+    }
+    achados.push({ id: ordem.id, external_reference: referencia });
+  }
   const resultados = await Promise.allSettled(achados.map(async (item: { id: unknown }) => {
     const id = String(item.id);
     const pagamento = await mp("/v1/payments/" + id);
@@ -254,7 +289,8 @@ async function conciliar(req: Request, origin: string) {
   const processados = resultados.filter((r) => r.status === "fulfilled" && r.value === null).length;
   const falhas = resultados.filter((r) => r.status === "rejected").length;
   const primeiro = resultados[0];
-  const motivo = primeiro?.status === "fulfilled" ? primeiro.value : undefined;
+  const motivo = falhas ? "Não foi possível consultar todas as operações. Não repita o pagamento."
+    : primeiro?.status === "fulfilled" ? primeiro.value : undefined;
   return responder(200, { encontrados: achados.length, processados, falhas,
     ...(!processados && motivo && { motivo }) }, origin);
 }

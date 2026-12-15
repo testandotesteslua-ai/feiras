@@ -35,3 +35,9 @@ As duas aplicações dos prints usam a rota de teste `mercado-pago-oauth-retorno
 O checkout de planos define sua própria notification_url em `comercial-mercado-pago-teste/webhook`. O cadastro das duas URLs iguais no painel não permite deduzir o destino de cada entrega. A aplicação Marketplace Teste (3150463495692550) aparece no utilitário de homologação. O fluxo OAuth da Feira A usa outro client_id (6655504327390144). Não houve troca de IDs ou de segredos. O vínculo da aplicação com a credencial comercial não foi verificado no provedor.
 
 O vendedor 3870233502 corresponde ao cadastro OAuth da Feira A e ao prefixo da preferência comercial de 192931547853. O painel informa entrega em 08/12 às 14h17 UTC. O banco registra aprovação às 14h37 UTC, com um pagamento e dois lotes. Esses horários não comprovam liquidação automática pelo webhook. Para validar a entrega atual, utilizar o simulador de teste do painel, sem nova compra. Uma Order não deve gerar créditos.
+
+## Consulta de ordens em 15/12
+
+Para o pedido terminado em b7dfb556, a pesquisa de pagamentos por referência retornou sem operação correspondente. O banco manteve o pedido aberto e os logs consultados mostraram HTTP 200 na conciliação. Isso não identifica a causa do erro exibido pelo checkout hospedado.
+
+A consulta administrativa sem número agora também pesquisa merchant_orders por referência quando não encontra pagamento. A ordem orienta a consulta individual e nunca autoriza créditos sozinha. Os testes com respostas simuladas cobriram ausência de ordem, ordem vazia, operação repetida, múltiplas operações, vendedor divergente, referência divergente, live_mode verdadeiro e aprovação sandbox. A consulta com a sessão da organização ainda precisa confirmar o resultado do provedor para o pedido aberto.
