@@ -100,3 +100,19 @@ Cartão de crédito e Pix agora têm botões por oferta comercial paga em homolo
 
 ### 16/12 — Pix no Checkout Pro
 Pedido Pix aberto sem pagamento associado. A tela do comprador ofereceu apenas saldo. A versão 34 consulta os métodos do vendedor de teste após autorização da organização e antes de criar o pedido, e envia pix como preferência quando ativo. Os 73 testes passaram, incluindo cenários simulados com Pix ativo e inativo. A disponibilidade na conta e o QR Code no Sandbox seguem sem confirmação. Não realizar transferência bancária.
+
+### 16/12 — Comparação direta no Checkout Pro
+Consulta somente leitura com a credencial do vendedor de teste brasileiro. A API de métodos retornou dez entradas, incluindo Visa e Mastercard de crédito e saldo ativos. Não havia entrada pix. A consulta não determina se a causa está na conta ou no ambiente de teste.
+
+Foram conferidos o vendedor, a referência externa e o identificador de cada preferência antes de pesquisar ordens por preference_id e pagamentos por external_reference.
+
+| Fluxo de R$ 29,90 | Ordens | Pagamentos |
+|---|---:|---:|
+| Cartão salvo com login | 1 | 1 aprovado e creditado |
+| Cartão sem login, primeira tentativa analisada | 0 | 0 |
+| Cartão sem login, segunda tentativa analisada | 0 | 0 |
+| Tentativa Pix sem confirmação no checkout | 0 | 0 |
+
+Os três checkouts de cartão usavam a mesma aplicação, vendedor, site MLB, endereço sandbox, valor, uma parcela e as mesmas exclusões de tipos. Nenhum exigia wallet_purchase. A URL de notificação comercial estava presente em todos. Sem ordem ou pagamento localizado, não há recusa de emissor demonstrada nem evento de pagamento para conciliar. Solicitar rastreamento ao provedor. Não inferir disponibilidade em produção.
+
+A rotina temporária de diagnóstico foi removida. Versão 36 ativa com conteúdo idêntico à 34. Nenhuma compra, alteração de credencial ou liberação de crédito no diagnóstico.
