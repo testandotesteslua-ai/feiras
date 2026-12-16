@@ -13,9 +13,9 @@ const env={
 };
 globalThis.Deno={env:{get:key=>env[key]}};
 const { atender }=await import('../supabase/functions/comercial-mercado-pago-teste/handler.ts');
-const req=({token='dona-fixture',origin=site,valor=2990}={})=>new Request(edge,{
+const req=({token='dona-fixture',origin=site,valor=2990,meio='cartao'}={})=>new Request(edge,{
   method:'POST',headers:{Origin:origin,...(token?{Authorization:'Bearer '+token}:{})},
-  body:JSON.stringify({organizacao:org,codigo:'avulso',meio:'cartao',valorEsperado:valor,requisicao:pedido}),
+  body:JSON.stringify({organizacao:org,codigo:'avulso',meio,valorEsperado:valor,requisicao:pedido}),
 });
 
 test('checkout recusa visitante e origem diferente sem acessar provedor',async t=>{
@@ -41,6 +41,7 @@ test('criação do pedido respeita autorização e preço decidido pelo banco',a
 });
 test('somente preferência correspondente e sandbox é gravada',async t=>{
   let gravada=0;
+  const preferencias=[];
   let tipo='referencia divergente';
   t.mock.method(globalThis,'fetch',async(input,init)=>{
     const route=new URL(input).pathname;
@@ -53,6 +54,7 @@ test('somente preferência correspondente e sandbox é gravada',async t=>{
       return Response.json({nome:'Avulso',valor_centavos:2990,expira_em:'2026-12-05T00:00:00Z'});
     }
     if(route==='/checkout/preferences'){
+      preferencias.push(body.payment_methods.excluded_payment_types.map(t=>t.id));
       assert.equal(body.items[0].unit_price,29.9);
       for(const destino of Object.values(body.back_urls))assert.equal(destino,site+'/comercial.html');
       assert.equal(body.marketplace_fee,undefined);
@@ -72,6 +74,11 @@ test('somente preferência correspondente e sandbox é gravada',async t=>{
   tipo='válida';
   assert.deepEqual(await (await atender(req())).json(),{url:checkout,pedido});
   assert.equal(gravada,1);
+  assert.ok(!preferencias.at(-1).includes('credit_card'));
+  assert.ok(preferencias.at(-1).includes('bank_transfer'));
+  assert.deepEqual(await (await atender(req({meio:'pix'}))).json(),{url:checkout,pedido});
+  assert.ok(!preferencias.at(-1).includes('bank_transfer'));
+  assert.ok(preferencias.at(-1).includes('credit_card'));
 });
 test('notificação sem assinatura e conciliação por não admin ficam bloqueadas',async t=>{
   t.mock.method(globalThis,'fetch',async(input,init)=>{
@@ -117,7 +124,7 @@ test('conciliação por operação consulta apenas a transação indicada e exig
       assert.equal(dados.p_pedido,pedido);
       assert.equal(dados.p_pagamento,pagamento);
       assert.equal(dados.p_valor,2990);
-      assert.equal(dados.p_meio,atual.payment_method_id==='account_money'?'saldo':'cartao');
+      assert.equal(dados.p_meio,atual.payment_method_id==='pix'?'pix':atual.payment_method_id==='account_money'?'saldo':'cartao');
       liquidacoes++;
       return Response.json(estado);
     }
@@ -146,6 +153,9 @@ test('conciliação por operação consulta apenas a transação indicada e exig
   atual={...confirmado,payment_type_id:'account_money',payment_method_id:'account_money'};
   assert.equal((await (await consultar()).json()).processados,1);
   assert.equal(liquidacoes,2);
+  atual={...confirmado,payment_type_id:'bank_transfer',payment_method_id:'pix'};
+  assert.equal((await (await consultar()).json()).processados,1);
+  assert.equal(liquidacoes,3);
   for(const [status,resultado,motivo] of [
     ['pending','aguardando',/aguardando/],['rejected','aguardando',/recusado/],
     ['cancelled','aguardando',/cancelado/],['approved','revisao',/revisão/],
@@ -395,4 +405,24 @@ test('live_mode exige ordem de teste vinculada, vendedor de teste e preferência
     body:JSON.stringify({type:'payment',data:{id:987},live_mode:true})}));
   assert.equal((await resposta.json()).processado,false);
   assert.equal(gravacoes,2);
+});
+
+test('cada oferta paga envia a escolha do próprio botão ao checkout',async()=>{
+  const {readFileSync}=await import('node:fs');
+  const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+  const trecho=html.slice(html.indexOf('${ofertas.map(o=>`<section class="painel">'),html.indexOf('<section class="painel"><h2>Histórico de pedidos'));
+  const render=Function('ofertas','compras_teste','org','esc','mpReais','return `'+trecho+'`');
+  const ofertas=['avulso','mensal','experimental'].map(modalidade=>({modalidade,codigo:modalidade,nome:modalidade,lancamento_centavos:2990}));
+  assert.doesNotMatch(render(ofertas,false,org,String,String),/data-cn-comprar/);
+  const tela=render(ofertas,true,org,String,String);
+  const trechoClick=html.slice(html.indexOf('  if(d.cnComprar){'),html.indexOf('  if(d.go){',html.indexOf('  if(d.cnComprar){')));
+  const click=Function('S','document','comprarOfertaTeste','return async(b,d)=>{'+trechoClick+'}');
+  const chamadas=[];
+  const S={tela:'org-planos',org:{id:org}};
+  const executar=click(S,{querySelectorAll:()=>[]},async(...args)=>{chamadas.push(args);S.tela='fora'});
+  for(const [,cnMeio,cnComprar,cnValor,cnOrg] of tela.matchAll(/data-cn-meio="(.*?)" data-cn-comprar="(.*?)" data-cn-valor="(.*?)" data-cn-org="(.*?)"/g)){
+    S.tela='org-planos';
+    await executar({closest:()=>({querySelector:()=>({})})},{cnMeio,cnComprar,cnValor,cnOrg});
+  }
+  assert.deepEqual(chamadas,['avulso','mensal'].flatMap(codigo=>['cartao','pix'].map(meio=>[org,codigo,meio,2990])));
 });

@@ -2091,12 +2091,16 @@ TELAS['org-planos']=async()=>{
     </section>
     <h2>Opções de contratação</h2>
     ${compras_teste?'':'<p class="sub">Esta organização pode consultar o catálogo. As compras de teste ainda estão desabilitadas.</p>'}
-    ${compras_teste?'<label for="cn-comercial-meio">Forma de pagamento de teste</label><select id="cn-comercial-meio"><option value="cartao">Cartão de teste</option><option value="pix">Pix de teste</option></select><p id="cn-comercial-compra-status" class="sub" role="status"></p>':''}
     ${ofertas.map(o=>`<section class="painel">
       <b>${esc(o.nome)}</b>
       <p class="sub">${o.edicoes?esc(o.edicoes)+(o.edicoes===1?' edição':' edições'):''}${o.edicoes&&o.capacidade?' · ':''}${o.capacidade?esc(o.capacidade)+' expositores':''}</p>
       <p><strong>${o.modalidade==='experimental'?'Grátis':mpReais(o.lancamento_centavos)}</strong>${o.modalidade==='mensal'?' por mês':''}</p>
-      ${compras_teste&&o.modalidade!=='experimental'?`<button class="btn sec" data-cn-comprar="${esc(o.codigo)}" data-cn-valor="${esc(o.lancamento_centavos)}" data-cn-org="${esc(org)}">Abrir checkout de teste</button>`:''}
+      ${compras_teste&&o.modalidade!=='experimental'?`<p class="sub">Escolha como pagar no teste</p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap" role="group" aria-label="Pagamento de ${esc(o.nome)}">
+        ${['cartao','pix'].map(meio=>`<button class="btn sec" type="button" data-cn-meio="${meio}" data-cn-comprar="${esc(o.codigo)}" data-cn-valor="${esc(o.lancamento_centavos)}" data-cn-org="${esc(org)}">${meio==='cartao'?'Cartão de crédito':'Pix'}</button>`).join('')}
+      </div>
+      <p class="sub">${o.modalidade==='avulso'?'Se o Mercado Pago sugerir saldo, você pode trocar para cartão em “Escolher outro meio de pagamento”.':'Use o meio escolhido acima no Mercado Pago.'} Use apenas dados de teste.</p>
+      <p class="sub" data-cn-compra-status role="status"></p>`:''}
     </section>`).join('')}
     <section class="painel"><h2>Histórico de pedidos</h2>
       <button class="mini" data-go="org-planos">Atualizar pedidos</button>
@@ -3531,11 +3535,11 @@ document.addEventListener('click',async ev=>{
   if(d.cnComprar){
     if(S.tela!=='org-planos'||S.org?.id!==d.cnOrg)return;
     const botoes=[...document.querySelectorAll('[data-cn-comprar]')];
-    const status=$('#cn-comercial-compra-status');
+    const status=b.closest('section').querySelector('[data-cn-compra-status]');
     botoes.forEach(botao=>botao.disabled=true);
     status.textContent='Preparando o checkout de teste…';
     try{
-      const url=await comprarOfertaTeste(d.cnOrg,d.cnComprar,$('#cn-comercial-meio').value,Number(d.cnValor));
+      const url=await comprarOfertaTeste(d.cnOrg,d.cnComprar,d.cnMeio,Number(d.cnValor));
       if(S.tela==='org-planos'&&S.org?.id===d.cnOrg)location.assign(url);
     }catch(e){status.textContent=erroMsg(e)}
     finally{botoes.forEach(botao=>botao.disabled=false)}

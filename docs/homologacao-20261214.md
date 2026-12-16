@@ -91,3 +91,6 @@ O checkout Sandbox aprovou R$ 29,90 com saldo e o webhook respondeu 200. O log r
 
 ### 16/12 — Confirmação e pesquisa
 Conferência no Supabase após conciliação do Avulso com saldo confirmou pedido pago, um lote de 1 edição e um de 50 expositores. Pesquisa por operação vinculada é somente leitura e exige admin titular da organização habilitada. Confirmados bloqueio sem sessão e ausência de EXECUTE para anon. Em Chromium com resposta simulada, Enter, Buscar operação e Limpar funcionaram. Suíte com 71 testes aprovados. Pesquisa autenticada na interface publicada ainda sem teste de ponta a ponta.
+
+### 16/12 — Escolha por oferta
+Cartão de crédito e Pix agora têm botões por oferta comercial paga em homologação. O saldo continua disponível no Avulso quando oferecido pelo provedor. Testes com respostas simuladas cobriram escolha por botão, exclusões da preferência e conciliação de cartão, Pix e saldo. 72 testes passaram. Nenhuma compra nova. A aprovação externa com cartão e Pix segue pendente.
