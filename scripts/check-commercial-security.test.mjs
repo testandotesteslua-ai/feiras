@@ -117,7 +117,7 @@ test('conciliação por operação consulta apenas a transação indicada e exig
       assert.equal(dados.p_pedido,pedido);
       assert.equal(dados.p_pagamento,pagamento);
       assert.equal(dados.p_valor,2990);
-      assert.equal(dados.p_meio,'cartao');
+      assert.equal(dados.p_meio,atual.payment_method_id==='account_money'?'saldo':'cartao');
       liquidacoes++;
       return Response.json(estado);
     }
@@ -143,6 +143,9 @@ test('conciliação por operação consulta apenas a transação indicada e exig
   atual=confirmado;
   assert.deepEqual(await (await consultar()).json(),{encontrados:1,processados:1,falhas:0});
   assert.equal(liquidacoes,1);
+  atual={...confirmado,payment_type_id:'account_money',payment_method_id:'account_money'};
+  assert.equal((await (await consultar()).json()).processados,1);
+  assert.equal(liquidacoes,2);
   for(const [status,resultado,motivo] of [
     ['pending','aguardando',/aguardando/],['rejected','aguardando',/recusado/],
     ['cancelled','aguardando',/cancelado/],['approved','revisao',/revisão/],

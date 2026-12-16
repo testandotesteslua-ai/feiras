@@ -85,3 +85,6 @@ Foi executado um diagnóstico temporário somente de leitura sobre a operação 
 As tentativas sem ordem em 14 e 15/12 não passam por essa validação. Permanece pendente comprovar a criação da ordem e a liquidação automática em uma nova compra de teste, quando autorizada. Nenhum pagamento anterior foi reprocessado.
 
 Suíte de regressão após a mudança — 70 testes aprovados. A função comercial v32 está ativa e o código publicado foi conferido. A operação anterior manteve um pagamento, um evento e dois lotes.
+
+### 16/12 — Saldo do comprador no Avulso
+O checkout Sandbox aprovou R$ 29,90 com saldo e o webhook respondeu 200. O log revelou recusa interna do meio de pagamento. A versão 33 exige account_money no tipo e no método. A liquidação distingue o meio efetivo do escolhido e permite saldo apenas para Avulso com preferência sandbox e homologação habilitada. A suíte comercial verificou saldo com os dois campos e rejeição do tipo isolado. O evento anterior precisa de conciliação autenticada pelo histórico. Confirmar pedido pago e um lote por tipo antes de considerar a integração homologada. Cartão ainda sem aprovação nesta rodada.

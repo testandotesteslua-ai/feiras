@@ -212,8 +212,9 @@ async function liquidarVerificado(id: string, vendedor: string, pagamento: Recor
   }
   if (pagamento.currency_id !== "BRL") return "O Mercado Pago retornou uma moeda diferente de real.";
   const meio = pagamento.payment_method_id === "pix" ? "pix"
-    : pagamento.payment_type_id === "credit_card" ? "cartao" : null;
-  if (!meio) return "O meio informado pelo Mercado Pago não foi Pix ou cartão de crédito.";
+    : pagamento.payment_type_id === "credit_card" ? "cartao"
+    : pagamento.payment_type_id === "account_money" && pagamento.payment_method_id === "account_money" ? "saldo" : null;
+  if (!meio) return "O meio informado pelo Mercado Pago não foi reconhecido neste checkout.";
   const valor = pagamento.transaction_amount;
   if (typeof valor !== "number" || !Number.isFinite(valor)) return "O Mercado Pago retornou um valor inválido.";
   const centavos = Math.round(valor * 100);
