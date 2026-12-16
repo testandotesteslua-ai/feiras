@@ -2100,15 +2100,52 @@ TELAS['org-planos']=async()=>{
     </section>`).join('')}
     <section class="painel"><h2>Histórico de pedidos</h2>
       <button class="mini" data-go="org-planos">Atualizar pedidos</button>
-      ${S.admin&&compras_teste?`<label for="cn-comercial-operacao">Número da operação (opcional)</label>
+      ${S.admin&&compras_teste?`<form id="cn-busca-operacao" data-org="${esc(org)}"><label for="cn-comercial-operacao">Número da operação do Mercado Pago</label>
       <input id="cn-comercial-operacao" inputmode="numeric" maxlength="24" autocomplete="off">
+      <button class="mini" type="submit">Buscar operação</button>
+      <button class="mini" type="reset">Limpar</button>
+      <p class="sub">Para conferir um pedido pendente, use Verificar pagamento com ou sem o número.</p></form>
       <p id="cn-comercial-conciliacao-status" class="sub" role="status"></p>`:''}
-      ${(pedidos||[]).map(p=>`<div class="kv"><span>${esc(p.nome)} · ${esc(estados[p.estado]||p.estado)}
+      <div id="cn-lista-pedidos">${(pedidos||[]).map(p=>`<div class="kv"><span>${esc(p.nome)} · ${esc(estados[p.estado]||p.estado)}
       <small style="display:block">${esc(new Date(p.criado_em).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}))} · Pedido …${esc(p.id.slice(-8))}</small></span>
       <b>${mpReais(p.valor_centavos)}</b></div>
-      ${S.admin&&compras_teste&&p.estado==='aberto'?`<button class="mini" data-cn-conciliar="${esc(p.id)}" data-cn-org="${esc(org)}">Verificar pagamento</button>`:''}`).join('')||'<p class="sub">Nenhum pedido.</p>'}
+      ${S.admin&&compras_teste&&p.estado==='aberto'?`<button class="mini" data-cn-conciliar="${esc(p.id)}" data-cn-org="${esc(org)}">Verificar pagamento</button>`:''}`).join('')||'<p class="sub">Nenhum pedido.</p>'}</div>
     </section>`;
 };
+
+function limparBuscaOperacao(ev){
+  const form=ev.target.closest('#cn-busca-operacao');
+  if(!form)return;
+  form.busca=null;
+  $('#cn-lista-pedidos').hidden=false;
+  $('#cn-comercial-conciliacao-status').textContent='';
+}
+document.addEventListener('input',limparBuscaOperacao);
+document.addEventListener('reset',limparBuscaOperacao);
+async function buscarOperacao(ev){
+  const form=ev.target;
+  if(form.id!=='cn-busca-operacao')return;
+  ev.preventDefault();
+  const org=form.dataset.org;
+  if(!S.admin||S.tela!=='org-planos'||S.org?.id!==org)return;
+  limparBuscaOperacao(ev);
+  const numero=$('#cn-comercial-operacao').value.trim();
+  const status=$('#cn-comercial-conciliacao-status');
+  const lista=$('#cn-lista-pedidos');
+  if(!/^\d{1,24}$/.test(numero)){status.textContent='Informe o número da operação do Mercado Pago.';return}
+  const busca=form.busca=Symbol();
+  status.textContent='Buscando no histórico…';
+  try{
+    const {data:p,error}=await sb.rpc('cn_comercial_buscar_operacao',{p_org:org,p_operacao:numero});
+    if(form.busca!==busca)return;
+    if(error)throw error;
+    if(!p){status.textContent='Operação ainda sem vínculo neste histórico. Se já pagou, use Verificar pagamento no pedido correspondente.';return}
+    const situacao={aberto:'Aguardando confirmação',pago:'Pago',revisao:'Em revisão'};
+    status.textContent=[p.nome,situacao[p.estado]||p.estado,mpReais(p.valor_centavos),'Pedido …'+p.id.slice(-8),'Operação '+numero].join(' · ');
+    lista.hidden=true;
+  }catch{if(form.busca===busca)status.textContent='Não foi possível consultar o histórico. Tente novamente.'}
+}
+document.addEventListener('submit',buscarOperacao);
 
 const mpSituacao={
   pendente:'Pagamento aguardando aprovação no Mercado Pago.',

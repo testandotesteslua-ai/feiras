@@ -88,3 +88,6 @@ Suíte de regressão após a mudança — 70 testes aprovados. A função comerc
 
 ### 16/12 — Saldo do comprador no Avulso
 O checkout Sandbox aprovou R$ 29,90 com saldo e o webhook respondeu 200. O log revelou recusa interna do meio de pagamento. A versão 33 exige account_money no tipo e no método. A liquidação distingue o meio efetivo do escolhido e permite saldo apenas para Avulso com preferência sandbox e homologação habilitada. A suíte comercial verificou saldo com os dois campos e rejeição do tipo isolado. O evento anterior precisa de conciliação autenticada pelo histórico. Confirmar pedido pago e um lote por tipo antes de considerar a integração homologada. Cartão ainda sem aprovação nesta rodada.
+
+### 16/12 — Confirmação e pesquisa
+Conferência no Supabase após conciliação do Avulso com saldo confirmou pedido pago, um lote de 1 edição e um de 50 expositores. Pesquisa por operação vinculada é somente leitura e exige admin titular da organização habilitada. Confirmados bloqueio sem sessão e ausência de EXECUTE para anon. Em Chromium com resposta simulada, Enter, Buscar operação e Limpar funcionaram. Suíte com 71 testes aprovados. Pesquisa autenticada na interface publicada ainda sem teste de ponta a ponta.
