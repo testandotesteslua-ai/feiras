@@ -46,6 +46,8 @@ test('somente preferência correspondente e sandbox é gravada',async t=>{
   t.mock.method(globalThis,'fetch',async(input,init)=>{
     const route=new URL(input).pathname;
     const body=init.body?JSON.parse(init.body):null;
+    if(route.endsWith('/cn_comercial_gestao'))return Response.json({compras_teste:true});
+    if(route==='/v1/payment_methods')return Response.json([{id:'pix',status:'active'}]);
     if(route.endsWith('/cn_comercial_novo_pedido'))return Response.json({id:pedido,valor_centavos:2990});
     if(route==='/users/me')return Response.json({id:12345,nickname:'TESTUSER12345',tags:['test_user'],site_id:'MLB'});
     if(route.endsWith('/cn_comercial_checkout_teste')){
@@ -54,6 +56,7 @@ test('somente preferência correspondente e sandbox é gravada',async t=>{
       return Response.json({nome:'Avulso',valor_centavos:2990,expira_em:'2026-12-05T00:00:00Z'});
     }
     if(route==='/checkout/preferences'){
+      assert.equal(body.payment_methods.default_payment_method_id,body.payment_methods.excluded_payment_types.some(t=>t.id==='credit_card')?'pix':undefined);
       preferencias.push(body.payment_methods.excluded_payment_types.map(t=>t.id));
       assert.equal(body.items[0].unit_price,29.9);
       for(const destino of Object.values(body.back_urls))assert.equal(destino,site+'/comercial.html');
@@ -425,4 +428,23 @@ test('cada oferta paga envia a escolha do próprio botão ao checkout',async()=>
     await executar({closest:()=>({querySelector:()=>({})})},{cnMeio,cnComprar,cnValor,cnOrg});
   }
   assert.deepEqual(chamadas,['avulso','mensal'].flatMap(codigo=>['cartao','pix'].map(meio=>[org,codigo,meio,2990])));
+});
+
+test('Pix indisponível não cria pedido nem abre checkout com saldo',async t=>{
+  const rotas=[];
+  t.mock.method(globalThis,'fetch',async(input,init)=>{
+    const route=new URL(input).pathname;
+    rotas.push(route);
+    if(route.endsWith('/cn_comercial_gestao')){
+      assert.equal(init.headers.Authorization,'Bearer dona-fixture');
+      return Response.json({compras_teste:true});
+    }
+    if(route==='/users/me')return Response.json({id:12345,nickname:'TESTUSER12345',tags:['test_user'],site_id:'MLB'});
+    if(route==='/v1/payment_methods')return Response.json([{id:'pix',status:'inactive'},{id:'account_money',status:'active'}]);
+    assert.fail(route);
+  });
+  const resposta=await atender(req({meio:'pix'}));
+  assert.equal(resposta.status,409);
+  assert.match((await resposta.json()).erro,/Pix ativo/);
+  assert.equal(rotas.length,3);
 });

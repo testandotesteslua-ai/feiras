@@ -97,3 +97,6 @@ Cartão de crédito e Pix agora têm botões por oferta comercial paga em homolo
 
 ### 16/12 — Avulso com cartão salvo no Sandbox
 Às 11h35 de Brasília, a compra de R$ 29,90 com comprador de teste autenticado e cartão salvo foi aprovada. O webhook comercial respondeu HTTP 200. O banco confirmou meio efetivo cartão, pedido pago e emissão única de 1 edição e 50 vagas no mesmo instante, sem conciliação manual. Permanecem sem confirmação o cartão digitado sem login e o Pix.
+
+### 16/12 — Pix no Checkout Pro
+Pedido Pix aberto sem pagamento associado. A tela do comprador ofereceu apenas saldo. A versão 34 consulta os métodos do vendedor de teste após autorização da organização e antes de criar o pedido, e envia pix como preferência quando ativo. Os 73 testes passaram, incluindo cenários simulados com Pix ativo e inativo. A disponibilidade na conta e o QR Code no Sandbox seguem sem confirmação. Não realizar transferência bancária.

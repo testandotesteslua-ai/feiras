@@ -109,6 +109,16 @@ async function checkout(req: Request, origin: string) {
   env("CN_MP_TOKEN_TESTE");
   env("CN_MP_VENDEDOR_TESTE");
   segredoWebhook();
+  let vendedorPix: string | undefined;
+  if (meio === "pix") {
+    const gestao = await rpc("cn_comercial_gestao", { p_org: organizacao }, jwt);
+    if (gestao?.compras_teste !== true) throw new ErroHttp(403, "Acesso restrito à homologação");
+    vendedorPix = await validarVendedor();
+    const metodos = await mp("/v1/payment_methods");
+    if (!Array.isArray(metodos) || !metodos.some(m => m?.id === "pix" && m.status === "active")) {
+      throw new ErroHttp(409, "O Mercado Pago não confirmou Pix ativo para o vendedor de teste. Nenhum novo pedido foi criado.");
+    }
+  }
   const pedido = await rpc("cn_comercial_novo_pedido", {
     p_org: organizacao, p_codigo: codigo, p_meio: meio, p_requisicao: requisicao,
     p_valor_esperado: valorEsperado, p_edicoes: edicoes ?? null, p_capacidade: capacidade ?? null,
@@ -116,7 +126,7 @@ async function checkout(req: Request, origin: string) {
   if (pedido.valor_centavos !== valorEsperado) {
     throw new ErroHttp(409, "O preço mudou. Atualize o catálogo antes de pagar");
   }
-  const vendedor = await validarVendedor();
+  const vendedor = vendedorPix ?? await validarVendedor();
   const iniciar = await rpc("cn_comercial_checkout_teste", { p_pedido: pedido.id });
   if (iniciar.url) return responder(200, { url: iniciar.url, pedido: pedido.id }, origin);
   if (iniciar.revisao) throw new ErroHttp(409, "Checkout anterior aguarda revisão");
@@ -130,7 +140,9 @@ async function checkout(req: Request, origin: string) {
     external_reference: REFERENCE + pedido.id,
     items: [{ id: codigo, title: iniciar.nome, quantity: 1,
       unit_price: iniciar.valor_centavos / 100, currency_id: "BRL" }],
-    payment_methods: { excluded_payment_types: excluir.map((id) => ({ id })), installments: 1 },
+    payment_methods: {
+      ...(meio === "pix" ? { default_payment_method_id: "pix" } : {}),
+      excluded_payment_types: excluir.map((id) => ({ id })), installments: 1 },
     back_urls: { success: retorno, pending: retorno, failure: retorno },
     notification_url: notificar,
     expires: true,
