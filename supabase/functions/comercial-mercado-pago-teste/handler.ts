@@ -49,6 +49,11 @@ async function mp(rota: string, dados?: object, chave?: string) {
     body: dados ? JSON.stringify(dados) : undefined,
     signal: AbortSignal.timeout(8000),
   });
+  if (rota === "/checkout/preferences") {
+    const requestId = resp.headers.get("x-request-id") ?? "";
+    console.info("MP preferência", { http: resp.status, visitante: chave?.startsWith("visitante-") === true,
+      correlacao: /^[a-z0-9-]{1,100}$/i.test(requestId) ? requestId : null });
+  }
   if (!resp.ok) throw new ErroHttp(502, "Mercado Pago de teste indisponível");
   return await resp.json();
 }
@@ -96,6 +101,45 @@ async function erroAssinatura(req: Request, url: URL, id: string) {
   const valido = await crypto.subtle.verify("HMAC", chave, bytes,
     encoder.encode(`id:${id};request-id:${requestId};ts:${ts};`));
   return valido ? null : "hmac_divergente";
+}
+
+// Diagnóstico isolado. Nunca usa referência de pedido nem gera benefícios.
+const ORG_VISITA = "efbef4e2-687c-4d21-9dd6-502fc377bd71";
+const VENDEDOR_VISITA = "3870233502";
+const APP_VISITA = "1642877554180041";
+const VISITA = "cn-visitante-teste:";
+
+async function visitante(req: Request, origin: string) {
+  const jwt = req.headers.get("authorization");
+  if (!jwt?.startsWith("Bearer ")) throw new ErroHttp(401, "Entre para continuar");
+  const { organizacao, requisicao } = await req.json();
+  if (organizacao !== ORG_VISITA || typeof requisicao !== "string" || !UUID.test(requisicao))
+    throw new ErroHttp(403, "Diagnóstico restrito à homologação");
+  const gestao = await rpc("cn_comercial_gestao", { p_org: organizacao }, jwt);
+  if (gestao?.compras_teste !== true || (await rpc("is_admin", {}, jwt)) !== true)
+    throw new ErroHttp(403, "Diagnóstico restrito à administração");
+  segredoWebhook();
+  if (await validarVendedor() !== VENDEDOR_VISITA) throw new ErroHttp(403, "Vendedor de teste inválido");
+  const referencia = VISITA + requisicao;
+  const volta = origin + "/";
+  const p = await mp("/checkout/preferences", {
+    external_reference: referencia,
+    items: [{ id: "avulso", title: "Avulso", quantity: 1, unit_price: 29.90, currency_id: "BRL" }],
+    payment_methods: { excluded_payment_types: ["bank_transfer","debit_card","prepaid_card","ticket","atm"].map(id=>({id})), installments: 1 },
+    notification_url: env("SUPABASE_URL") + "/functions/v1/comercial-mercado-pago-teste/webhook?source_news=webhooks",
+    back_urls: { success: volta, pending: volta, failure: volta },
+    expires: true, expiration_date_from: new Date().toISOString(),
+    expiration_date_to: new Date(Date.now()+1800000).toISOString(),
+  }, "visitante-" + requisicao);
+  const item = Array.isArray(p.items) && p.items.length===1 ? p.items[0] : null;
+  if (String(p.collector_id)!==VENDEDOR_VISITA || String(p.client_id)!==APP_VISITA ||
+      p.site_id!=="MLB" || p.external_reference!==referencia || item?.quantity!==1 ||
+      item.currency_id!=="BRL" || item.unit_price!==29.90 || typeof p.id!=="string" ||
+      !p.id.startsWith(VENDEDOR_VISITA+"-") || !UUID.test(p.id.slice(VENDEDOR_VISITA.length+1)) ||
+      p.init_point!=="https://www.mercadopago.com.br/checkout/v1/redirect?pref_id="+p.id) {
+    throw new ErroHttp(502, "Não foi possível validar a preferência do vendedor de teste.");
+  }
+  return responder(200,{url:p.init_point},origin);
 }
 
 async function checkout(req: Request, origin: string) {
@@ -176,6 +220,13 @@ async function webhook(req: Request, url: URL) {
   if (String(evento.data?.id) !== id) throw new ErroHttp(400, "Referência divergente");
   const vendedor = await validarVendedor();
   const pagamento = await mp("/v1/payments/" + id);
+  if (String(pagamento.external_reference ?? "").startsWith(VISITA)) {
+    if (vendedor !== VENDEDOR_VISITA || String(pagamento.collector_id)!==vendedor || String(pagamento.id)!==id)
+      throw new ErroHttp(409, "Diagnóstico divergente");
+    console.info("MP visitante sem créditos", { cartao: pagamento.payment_type_id==="credit_card",
+      aprovado: pagamento.status==="approved", live: pagamento.live_mode===true });
+    return responder(200,{processado:false,diagnostico:true});
+  }
   const motivo = await liquidarVerificado(id, vendedor, pagamento);
   if (motivo) console.warn("MP comercial webhook", { motivo });
   return responder(200, { processado: motivo === null });
@@ -371,6 +422,7 @@ export async function atender(req: Request) {
     if (rotaWebhook) return await webhook(req, url);
     if (!cors || !cors.startsWith("https://")) throw new ErroHttp(403, "Origem inválida");
     if (url.pathname.endsWith("/conciliar")) return await conciliar(req, cors);
+    if (url.pathname.endsWith("/visitante")) return await visitante(req, cors);
     return await checkout(req, cors);
   } catch (erro) {
     if (erro instanceof ErroHttp) return responder(erro.status, { erro: erro.message }, cors);

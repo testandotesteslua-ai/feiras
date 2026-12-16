@@ -116,3 +116,10 @@ Foram conferidos o vendedor, a referência externa e o identificador de cada pre
 Os três checkouts de cartão usavam a mesma aplicação, vendedor, site MLB, endereço sandbox, valor, uma parcela e as mesmas exclusões de tipos. Nenhum exigia wallet_purchase. A URL de notificação comercial estava presente em todos. Sem ordem ou pagamento localizado, não há recusa de emissor demonstrada nem evento de pagamento para conciliar. Solicitar rastreamento ao provedor. Não inferir disponibilidade em produção.
 
 A rotina temporária de diagnóstico foi removida. Versão 36 ativa com conteúdo idêntico à 34. Nenhuma compra, alteração de credencial ou liberação de crédito no diagnóstico.
+
+### 16/12 — Diagnóstico isolado de visitante
+Em Planos e créditos, o botão Testar cartão sem login exige administrador titular da Feira A com homologação habilitada. Usa o init_point original após conferir vendedor brasileiro de teste, aplicação, referência, URL, moeda e valor de R$ 29,90. Não cria pedido comercial. A referência exclusiva cn-visitante-teste impede a conciliação comercial e o webhook assinado consulta o provedor sem conceder benefícios. O fluxo normal permanece em sandbox_init_point.
+
+Registra HTTP da criação da preferência e x-request-id quando disponível. O identificador de erro da página hospedada depende do Mercado Pago. Não registrar tokens, cartões ou conteúdo das requisições. Usar apenas cartão oficial de teste em sessão sem login. A faixa Sandbox pode estar ausente.
+
+74 testes automatizados passaram com simulação do provedor, incluindo bloqueios e webhook sem créditos. Sem transação externa nesta etapa. O teste de visitante permanece pendente. Segundo a orientação recebida, o Pix não é homologável com esse vendedor de teste. Nenhum teste financeiro real autorizado.

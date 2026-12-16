@@ -414,10 +414,12 @@ test('cada oferta paga envia a escolha do próprio botão ao checkout',async()=>
   const {readFileSync}=await import('node:fs');
   const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
   const trecho=html.slice(html.indexOf('${ofertas.map(o=>`<section class="painel">'),html.indexOf('<section class="painel"><h2>Histórico de pedidos'));
-  const render=Function('ofertas','compras_teste','org','esc','mpReais','return `'+trecho+'`');
+  const render=Function('ofertas','compras_teste','org','esc','mpReais','S={admin:false}','return `'+trecho+'`');
   const ofertas=['avulso','mensal','experimental'].map(modalidade=>({modalidade,codigo:modalidade,nome:modalidade,lancamento_centavos:2990}));
   assert.doesNotMatch(render(ofertas,false,org,String,String),/data-cn-comprar/);
   const tela=render(ofertas,true,org,String,String);
+  assert.doesNotMatch(tela,/data-cn-visitante/);
+  assert.match(render(ofertas,true,'efbef4e2-687c-4d21-9dd6-502fc377bd71',String,String,{admin:true}),/data-cn-visitante/);
   const trechoClick=html.slice(html.indexOf('  if(d.cnComprar){'),html.indexOf('  if(d.go){',html.indexOf('  if(d.cnComprar){')));
   const click=Function('S','document','comprarOfertaTeste','return async(b,d)=>{'+trechoClick+'}');
   const chamadas=[];
@@ -447,4 +449,46 @@ test('Pix indisponível não cria pedido nem abre checkout com saldo',async t=>{
   assert.equal(resposta.status,409);
   assert.match((await resposta.json()).erro,/Pix ativo/);
   assert.equal(rotas.length,3);
+});
+
+test('visitante usa init_point validado e webhook assinado nunca libera créditos',async t=>{
+  const vendedor='3870233502', organizacao='efbef4e2-687c-4d21-9dd6-502fc377bd71';
+  const anterior=env.CN_MP_VENDEDOR_TESTE;
+  env.CN_MP_VENDEDOR_TESTE=vendedor;
+  t.after(()=>{env.CN_MP_VENDEDOR_TESTE=anterior});
+  const id=vendedor+'-'+pedido, url='https://www.mercadopago.com.br/checkout/v1/redirect?pref_id='+id;
+  let alteracao={}, admin=false, tag=true, proibidas=0;
+  const referencia='cn-visitante-teste:'+pedido;
+  t.mock.method(globalThis,'fetch',async(input,init)=>{
+    const path=new URL(input).pathname;
+    if(path.endsWith('/cn_comercial_gestao'))return Response.json({compras_teste:true});
+    if(path.endsWith('/is_admin'))return Response.json(admin);
+    if(path==='/users/me')return Response.json({id:vendedor,nickname:'TESTUSER123',tags:tag?['test_user']:[],site_id:'MLB'});
+    if(path==='/checkout/preferences'){
+      const body=JSON.parse(init.body);
+      assert.equal(body.external_reference,referencia);
+      return Response.json({...body,id,site_id:'MLB',client_id:'1642877554180041',collector_id:vendedor,
+        init_point:url,sandbox_init_point:checkout,...alteracao},{status:201});
+    }
+    if(path==='/v1/payments/12345')return Response.json({id:12345,status:'approved',payment_type_id:'credit_card',
+      collector_id:vendedor,external_reference:referencia,live_mode:true});
+    proibidas++;throw Error(path);
+  });
+  const simular=(org=organizacao)=>atender(new Request(edge+'/visitante',{method:'POST',
+    headers:{Authorization:'Bearer teste',Origin:site},body:JSON.stringify({organizacao:org,requisicao:pedido})}));
+  assert.equal((await simular()).status,403);
+  admin=true;
+  assert.equal((await simular(org)).status,403);
+  tag=false;assert.equal((await simular()).status,503);tag=true;
+  assert.deepEqual(await (await simular()).json(),{url});
+  for(alteracao of [{client_id:'outro'},{collector_id:'123'},{init_point:checkout},{init_point:url+'&next=x'},{id:'outro'},{site_id:'MEX'}]){
+    assert.equal((await simular()).status,502);
+  }
+  const {createHmac}=await import('node:crypto');
+  const ts=Math.floor(Date.now()/1000);
+  const mac=createHmac('sha256',env.CN_MP_WEBHOOK_TESTE).update('id:12345;request-id:teste;ts:'+ts+';').digest('hex');
+  const res=await atender(new Request(edge+'/webhook?data.id=12345',{method:'POST',headers:{
+    'x-request-id':'teste','x-signature':'ts='+ts+',v1='+mac},body:JSON.stringify({type:'payment',data:{id:12345}})}));
+  assert.deepEqual(await res.json(),{processado:false,diagnostico:true});
+  assert.equal(proibidas,0);
 });

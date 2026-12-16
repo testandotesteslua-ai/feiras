@@ -2102,6 +2102,11 @@ TELAS['org-planos']=async()=>{
       <p class="sub">${o.modalidade==='avulso'?'Se o Mercado Pago sugerir saldo, você pode trocar para cartão em “Escolher outro meio de pagamento”.':'Use o meio escolhido acima no Mercado Pago.'} Se escolheu Pix e só aparecer saldo, volte à loja sem pagar. Use apenas dados de teste.</p>
       <p class="sub" data-cn-compra-status role="status"></p>`:''}
     </section>`).join('')}
+    ${compras_teste&&S.admin&&org==='efbef4e2-687c-4d21-9dd6-502fc377bd71'?`<section class="painel">
+      <h2>Teste de visitante</h2>
+      <p>Simulação de R$ 29,90 sem pedido ou créditos. Use apenas o cartão de teste oficial, sem entrar no Mercado Pago. O endereço pode aparecer sem a faixa Sandbox.</p>
+      <button class="btn sec" data-cn-visitante="${esc(org)}">Testar cartão sem login</button>
+      <p role="status" class="sub"></p></section>`:''}
     <section class="painel"><h2>Histórico de pedidos</h2>
       <button class="mini" data-go="org-planos">Atualizar pedidos</button>
       ${S.admin&&compras_teste?`<form id="cn-busca-operacao" data-org="${esc(org)}"><label for="cn-comercial-operacao">Número da operação do Mercado Pago</label>
@@ -3530,6 +3535,21 @@ document.addEventListener('click',async ev=>{
       }
     }catch(e){status.textContent=erroMsg(e)}
     finally{botoes.forEach(botao=>botao.disabled=false)}
+    return;
+  }
+  if(d.cnVisitante){
+    if(!S.admin||S.tela!=='org-planos'||d.cnVisitante!==S.org?.id)return;
+    const status=b.nextElementSibling;
+    b.disabled=true;
+    status.textContent='Conferindo o vendedor de teste…';
+    try{
+      const {data,error}=await sb.functions.invoke('comercial-mercado-pago-teste/visitante',{
+        body:{organizacao:d.cnVisitante,requisicao:d.requisicao??=crypto.randomUUID()}
+      });
+      if(error||typeof data?.url!=='string'||!/^https:\/\/www\.mercadopago\.com\.br\/checkout\/v1\/redirect\?pref_id=3870233502-[0-9a-f-]{36}$/i.test(data.url))
+        throw new Error('Teste indisponível. Nenhum pedido comercial foi criado.');
+      if(S.tela==='org-planos'&&S.org?.id===d.cnVisitante)location.assign(data.url);
+    }catch(e){status.textContent=erroMsg(e);b.disabled=false}
     return;
   }
   if(d.cnComprar){
