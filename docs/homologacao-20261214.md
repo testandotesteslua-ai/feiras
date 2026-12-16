@@ -94,3 +94,6 @@ Conferência no Supabase após conciliação do Avulso com saldo confirmou pedid
 
 ### 16/12 — Escolha por oferta
 Cartão de crédito e Pix agora têm botões por oferta comercial paga em homologação. O saldo continua disponível no Avulso quando oferecido pelo provedor. Testes com respostas simuladas cobriram escolha por botão, exclusões da preferência e conciliação de cartão, Pix e saldo. 72 testes passaram. Nenhuma compra nova. A aprovação externa com cartão e Pix segue pendente.
+
+### 16/12 — Avulso com cartão salvo no Sandbox
+Às 11h35 de Brasília, a compra de R$ 29,90 com comprador de teste autenticado e cartão salvo foi aprovada. O webhook comercial respondeu HTTP 200. O banco confirmou meio efetivo cartão, pedido pago e emissão única de 1 edição e 50 vagas no mesmo instante, sem conciliação manual. Permanecem sem confirmação o cartão digitado sem login e o Pix.
