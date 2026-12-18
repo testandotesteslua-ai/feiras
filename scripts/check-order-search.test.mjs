@@ -13,7 +13,7 @@ test('pesquisa operação paga, limpa, trata ausência e restringe organização
     calls++;
     assert.equal(name,'cn_comercial_buscar_operacao');
     assert.equal(params.p_org,'a');
-    return {data:params.p_operacao==='123456'?{id:'pedido-12345678',nome:'Avulso',estado:'pago',valor_centavos:2990}:null};
+    return {data:params.p_operacao==='456'?{id:'pedido-12345678',tentativa:'rejected',estado:'aberto',nome:'Avulso',valor_centavos:2990}:params.p_operacao==='123456'?{id:'pedido-12345678',nome:'Avulso',estado:'pago',valor_centavos:2990}:null};
   }};
   vm.runInNewContext(html.slice(html.indexOf('function limparBuscaOperacao'),html.indexOf('const mpSituacao=')),{
     sb,S:{admin:true,tela:'org-planos',org:{id:'a'}},mpReais:String,
@@ -25,6 +25,9 @@ test('pesquisa operação paga, limpa, trata ausência e restringe organização
   assert.equal(lista.hidden,true);
   listeners.reset(ev);
   assert.equal(lista.hidden,false);
+  input.value='456';
+  await listeners.submit(ev);
+  assert.match(status.textContent,/Operação recusada/);
   input.value='789';
   await listeners.submit(ev);
   assert.match(status.textContent,/sem vínculo/);
@@ -34,5 +37,5 @@ test('pesquisa operação paga, limpa, trata ausência e restringe organização
   form.dataset.org='b';
   input.value='123456';
   await listeners.submit(ev);
-  assert.equal(calls,2);
+  assert.equal(calls,3);
 });

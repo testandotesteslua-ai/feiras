@@ -2079,6 +2079,7 @@ TELAS['org-planos']=async()=>{
       }catch{avisoRetorno='Não foi possível verificar agora. Atualize os pedidos antes de tentar pagar novamente.'}
     }
     const atual=gestao.data.pedidos?.find(p=>p.id===retorno.pedido);
+    if(atual?.estado==='aberto'&&atual.tentativa==='rejected')avisoRetorno='Última tentativa recusada pelo Mercado Pago. Nenhum crédito liberado.';
     if(atual?.estado==='pago')avisoRetorno='Pagamento confirmado. Os saldos estão atualizados.';
     if(atual?.estado==='revisao')avisoRetorno='Pagamento em revisão. Não pague novamente.';
     if(!avisoRetorno)avisoRetorno='Confira o estado do pedido abaixo antes de iniciar outra compra.';
@@ -2119,7 +2120,7 @@ TELAS['org-planos']=async()=>{
       <button class="mini" type="reset">Limpar</button>
       <p class="sub">Para conferir um pedido pendente, use Verificar pagamento com ou sem o número.</p></form>
       <p id="cn-comercial-conciliacao-status" class="sub" role="status"></p>`:''}
-      <div id="cn-lista-pedidos">${(pedidos||[]).map(p=>`<div class="kv"><span>${esc(p.nome)} · ${esc(estados[p.estado]||p.estado)}
+      <div id="cn-lista-pedidos">${(pedidos||[]).map(p=>`<div class="kv"><span>${esc(p.nome)} · ${esc(p.estado==='aberto'&&p.tentativa==='rejected'?'Última tentativa recusada':estados[p.estado]||p.estado)}
       <small style="display:block">${esc(new Date(p.criado_em).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}))} · Pedido …${esc(p.id.slice(-8))}</small></span>
       <b>${mpReais(p.valor_centavos)}</b></div>
       ${S.admin&&compras_teste&&p.estado==='aberto'?`<button class="mini" data-cn-conciliar="${esc(p.id)}" data-cn-org="${esc(org)}">Verificar pagamento</button>`:''}`).join('')||'<p class="sub">Nenhum pedido.</p>'}</div>
@@ -2154,7 +2155,8 @@ async function buscarOperacao(ev){
     if(error)throw error;
     if(!p){status.textContent='Operação ainda sem vínculo neste histórico. Se já pagou, use Verificar pagamento no pedido correspondente.';return}
     const situacao={aberto:'Aguardando confirmação',pago:'Pago',revisao:'Em revisão'};
-    status.textContent=[p.nome,situacao[p.estado]||p.estado,mpReais(p.valor_centavos),'Pedido …'+p.id.slice(-8),'Operação '+numero].join(' · ');
+    const resultado=p.tentativa==='rejected'?'Operação recusada'+(p.estado==='pago'?' · Pedido pago em outra tentativa':''):situacao[p.estado]||p.estado;
+    status.textContent=[p.nome,resultado,mpReais(p.valor_centavos),'Pedido …'+p.id.slice(-8),'Operação '+numero].join(' · ');
     lista.hidden=true;
   }catch{if(form.busca===busca)status.textContent='Não foi possível consultar o histórico. Tente novamente.'}
 }

@@ -197,6 +197,37 @@ test('clientes não podem fabricar liquidação, gravar checkout nem alterar cr�
   }
 });
 
+test('recusa não emite créditos e aprovação posterior libera uma única vez',async()=>{
+  await db.exec('begin');
+  try{
+    await db.exec("alter table public.edicoes add column titulo text, add column cancelada_em timestamptz, add column data date, add column data_fim date");
+    await db.exec(await load("../supabase/historico-remoto/20261130180430_cn_comercial_reservas_movimentos_v1.sql"));
+    await db.exec(await load("../supabase/historico-remoto/20261130233227_cn_comercial_motor_creditos_privado.sql"));
+    for(const migration of ['20261215130011_confere_preferencia_comercial_teste','20261216130700_saldo_avulso_teste','20261216132000_buscar_operacao','20261218172000_tentativa_pagamento']){
+      await db.exec(await load('../supabase/migrations/'+migration+'.sql'));
+    }
+    await db.exec(`set local role authenticated; select set_config('request.jwt.claim.sub','${ownerA}',true);`);
+    const {rows:[resultado]}=await db.query("select cn_comercial_novo_pedido($1,'avulso','cartao',$2,2990,null,null) as pedido",[orgA,requestA]);
+    const id=resultado.pedido.id;
+    const historico=async()=> (await db.query('select cn_comercial_gestao($1) as g',[orgA])).rows[0].g.pedidos.find(p=>p.id===id);
+    await db.exec('reset role; set local role service_role');
+    await db.query('select cn_comercial_checkout_teste($1)',[id]);
+    const evento=async(op,estado)=>(await db.query("select cn_comercial_liquidar_teste($1,$2,$3,2990,now(),'cartao') as r",[id,op,estado])).rows[0].r;
+    assert.equal(await evento('5001','rejected'),'aguardando');
+    await db.exec('reset role');
+    assert.equal((await db.query('select * from cn_comercial.lotes_creditos where organizacao_id=$1',[orgA])).rows.length,0);
+    await db.exec('set local role authenticated');
+    assert.equal((await historico()).tentativa,'rejected');
+    await db.exec('reset role; set local role service_role');
+    assert.equal(await evento('5002','approved'),'pago');
+    assert.equal(await evento('5002','approved'),'duplicado_ou_desatualizado');
+    await db.exec('reset role; set local role authenticated');
+    assert.equal((await historico()).estado,'pago');
+    await db.exec('reset role');
+    assert.deepEqual((await db.query('select quantidade from cn_comercial.lotes_creditos where organizacao_id=$1 order by tipo',[orgA])).rows,[{quantidade:1},{quantidade:50}]);
+  }finally{await db.exec('rollback')}
+});
+
 test('liquidação de serviço rejeita valor divergente e só emite os créditos cotados uma vez',async()=>{
   await db.exec('begin');
   try{
