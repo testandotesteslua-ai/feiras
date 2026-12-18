@@ -2032,7 +2032,11 @@ async function comprarOfertaTeste(organizacao,codigo,meio,valorEsperado){
     throw new Error(detalhe?.erro||'O checkout de teste está indisponível.');
   }
   const url=URL.canParse(data?.url)?new URL(data.url):null;
-  if(!url||!['https://sandbox.mercadopago.com','https://sandbox.mercadopago.com.br'].includes(url.origin)||url.username||url.password){
+  const cartaoFeira=organizacao==='efbef4e2-687c-4d21-9dd6-502fc377bd71'&&meio==='cartao';
+  const destinoValido=cartaoFeira
+    ? /^https:\/\/www\.mercadopago\.com\.br\/checkout\/v1\/redirect\?pref_id=3870233502-[0-9a-f-]{36}$/i.test(data?.url)
+    : url&&['https://sandbox.mercadopago.com','https://sandbox.mercadopago.com.br'].includes(url.origin);
+  if(!url||!destinoValido||url.username||url.password){
     throw new Error('O Mercado Pago não retornou um endereço de teste válido.');
   }
   try{
@@ -2099,7 +2103,7 @@ TELAS['org-planos']=async()=>{
       <div style="display:flex;gap:10px;flex-wrap:wrap" role="group" aria-label="Pagamento de ${esc(o.nome)}">
         ${['cartao','pix'].map(meio=>`<button class="btn sec" type="button" data-cn-meio="${meio}" data-cn-comprar="${esc(o.codigo)}" data-cn-valor="${esc(o.lancamento_centavos)}" data-cn-org="${esc(org)}">${meio==='cartao'?'Cartão de crédito':'Pix'}</button>`).join('')}
       </div>
-      <p class="sub">${o.modalidade==='avulso'?'Se o Mercado Pago sugerir saldo, você pode trocar para cartão em “Escolher outro meio de pagamento”.':'Use o meio escolhido acima no Mercado Pago.'} Se escolheu Pix e só aparecer saldo, volte à loja sem pagar. Use apenas dados de teste.</p>
+      <p class="sub">${o.modalidade==='avulso'?'Se o Mercado Pago sugerir saldo, você pode trocar para cartão em “Escolher outro meio de pagamento”.':'Use o meio escolhido acima no Mercado Pago.'} O cartão pode abrir sem a faixa Sandbox. Use apenas cartões oficiais de teste. Se escolheu Pix e só aparecer saldo, volte sem pagar.</p>
       <p class="sub" data-cn-compra-status role="status"></p>`:''}
     </section>`).join('')}
     ${compras_teste&&S.admin&&org==='efbef4e2-687c-4d21-9dd6-502fc377bd71'?`<section class="painel">

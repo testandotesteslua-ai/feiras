@@ -492,3 +492,37 @@ test('visitante usa init_point validado e webhook assinado nunca libera crédito
   assert.deepEqual(await res.json(),{processado:false,diagnostico:true});
   assert.equal(proibidas,0);
 });
+
+test('cartão da Feira A usa init_point da mesma preferência na criação e retomada',async t=>{
+  const vendedor='3870233502', organizacao='efbef4e2-687c-4d21-9dd6-502fc377bd71';
+  const anterior=env.CN_MP_VENDEDOR_TESTE;
+  env.CN_MP_VENDEDOR_TESTE=vendedor;
+  t.after(()=>{env.CN_MP_VENDEDOR_TESTE=anterior});
+  const id=vendedor+'-'+pedido;
+  const init_point='https://www.mercadopago.com.br/checkout/v1/redirect?pref_id='+id;
+  const sandbox_init_point=init_point.replace('www.','sandbox.');
+  let salvo,criadas=0,alteracao={};
+  const pref={id,collector_id:vendedor,client_id:'1642877554180041',site_id:'MLB',init_point,sandbox_init_point,
+    external_reference:'cn-comercial-teste:'+pedido,items:[{quantity:1,unit_price:29.9,currency_id:'BRL'}]};
+  t.mock.method(globalThis,'fetch',async(input,init)=>{
+    const path=new URL(input).pathname;
+    if(path.endsWith('/cn_comercial_novo_pedido'))return Response.json({id:pedido,valor_centavos:2990});
+    if(path==='/users/me')return Response.json({id:vendedor,nickname:'TESTUSER123',tags:['test_user'],site_id:'MLB'});
+    if(path.endsWith('/cn_comercial_checkout_teste')){
+      const {p_url}=JSON.parse(init.body);
+      if(p_url)salvo=p_url;
+      return Response.json({url:salvo,nome:'Avulso',valor_centavos:2990,expira_em:'2026-12-18T18:00:00Z'});
+    }
+    if(path==='/checkout/preferences'){criadas++;return Response.json(pref)}
+    if(path==='/checkout/preferences/'+id)return Response.json({...pref,...alteracao});
+    assert.fail(path);
+  });
+  const simular=()=>atender(new Request(edge,{method:'POST',headers:{Authorization:'Bearer teste',Origin:site},
+    body:JSON.stringify({organizacao,requisicao:pedido,codigo:'avulso',meio:'cartao',valorEsperado:2990})}));
+  for(let i=0;i<2;i++)assert.deepEqual(await (await simular()).json(),{url:init_point,pedido});
+  assert.equal(salvo,sandbox_init_point);
+  for(alteracao of [{client_id:'outro'},{collector_id:'0'},{init_point:init_point+'&next=x'},{external_reference:'outra'},{sandbox_init_point:checkout}]){
+    assert.equal((await simular()).status,502);
+  }
+  assert.equal(criadas,1);
+});

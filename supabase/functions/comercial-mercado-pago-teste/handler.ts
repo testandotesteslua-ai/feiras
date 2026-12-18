@@ -142,6 +142,20 @@ async function visitante(req: Request, origin: string) {
   return responder(200,{url:p.init_point},origin);
 }
 
+// A URL sandbox salva identifica a preferência para conciliação de pedidos antigos e novos.
+// Só devolvemos o init_point original da mesma preferência de teste verificada.
+function destinoCartao(p: Record<string, unknown>, salvo: string, pedido: string, vendedor: string) {
+  const id = p.id;
+  if (vendedor !== VENDEDOR_VISITA || String(p.collector_id) !== vendedor ||
+      String(p.client_id) !== APP_VISITA || p.site_id !== "MLB" ||
+      p.external_reference !== REFERENCE + pedido || typeof id !== "string" ||
+      !id.startsWith(vendedor + "-") || !UUID.test(id.slice(vendedor.length + 1)) ||
+      p.sandbox_init_point !== salvo || salvo !== "https://sandbox.mercadopago.com.br/checkout/v1/redirect?pref_id=" + id ||
+      p.init_point !== "https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=" + id)
+    throw new ErroHttp(502, "Preferência de cartão de teste divergente");
+  return p.init_point;
+}
+
 async function checkout(req: Request, origin: string) {
   const jwt = req.headers.get("authorization");
   if (!jwt?.startsWith("Bearer ")) throw new ErroHttp(401, "Entre para continuar");
@@ -172,7 +186,19 @@ async function checkout(req: Request, origin: string) {
   }
   const vendedor = vendedorPix ?? await validarVendedor();
   const iniciar = await rpc("cn_comercial_checkout_teste", { p_pedido: pedido.id });
-  if (iniciar.url) return responder(200, { url: iniciar.url, pedido: pedido.id }, origin);
+  const usarInit = organizacao === ORG_VISITA && meio === "cartao";
+  if (iniciar.url && !usarInit) return responder(200, { url: iniciar.url, pedido: pedido.id }, origin);
+  if (usarInit && vendedor !== VENDEDOR_VISITA) throw new ErroHttp(403, "Vendedor de teste inválido");
+  if (iniciar.url) {
+    const id = new URL(iniciar.url).searchParams.get("pref_id");
+    if (!id?.startsWith(vendedor + "-") || !UUID.test(id.slice(vendedor.length + 1)))
+      throw new ErroHttp(409, "Preferência inválida");
+    const existente = await mp("/checkout/preferences/" + id);
+    const item = existente.items?.[0];
+    if (existente.items?.length !== 1 || item?.quantity !== 1 || item.currency_id !== "BRL" ||
+        item.unit_price !== valorEsperado / 100) throw new ErroHttp(409, "Oferta divergente");
+    return responder(200, { url: destinoCartao(existente, iniciar.url, pedido.id, vendedor), pedido: pedido.id }, origin);
+  }
   if (iniciar.revisao) throw new ErroHttp(409, "Checkout anterior aguarda revisão");
 
   const retorno = origin + "/comercial.html";
@@ -204,8 +230,10 @@ async function checkout(req: Request, origin: string) {
   if (url.protocol !== "https:" || !PROVEDOR.has(url.hostname) || url.port || url.username || url.password) {
     throw new ErroHttp(502, "Endereço de teste inválido");
   }
+  const destino = usarInit ? destinoCartao(preferencia, url.href, pedido.id, vendedor) : url.href;
   const salvo = await rpc("cn_comercial_checkout_teste", { p_pedido: pedido.id, p_url: url.href });
-  return responder(200, { url: salvo.url, pedido: pedido.id }, origin);
+  if (salvo.url !== url.href) throw new ErroHttp(409, "Preferência salva divergente");
+  return responder(200, { url: destino, pedido: pedido.id }, origin);
 }
 
 async function webhook(req: Request, url: URL) {
